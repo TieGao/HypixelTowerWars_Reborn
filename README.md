@@ -1,78 +1,80 @@
 # HypixelTowerWars_Reborn
 
-> 原作与灵感来源：[PAKO25 / TowerWarsReborn](https://github.com/PAKO25/TowerWarsReborn)（本仓库为独立复刻项目，**并非**该仓库的 fork）
+English | [简体中文](README_CN.md)
 
-基于 Hypixel 已下线的 TowerWars 玩法重新实现的 Paper/Purpur 插件，包含完整对战流程、可扩展配置、队伍/派对系统、中英双语与统计持久化。
+> Original project and inspiration: [PAKO25 / TowerWarsReborn](https://github.com/PAKO25/TowerWarsReborn) — this repository is an independent replica, **not** a fork of that repository.
+
+A reimplementation of Hypixel's removed TowerWars minigame as a Paper/Purpur plugin, with the full match flow, extensible configuration, party/team systems, English & Simplified Chinese localisation, and persistent stats.
 
 ---
 
-## 支持版本
+## Supported Versions
 
-| 项目 | 值 |
+| Item | Value |
 |---|---|
-| 服务端 | Paper / Purpur **1.21.4 ～ 1.21.11**、**26.1.1 ～ 26.4.1** |
-| 运行 Java | 1.21.x 需 Java 21；26.x 需 Java 25 |
-| 插件字节码 | Java 21（major 65） |
+| Servers | Paper / Purpur **1.21.4 – 1.21.11**, **26.1.1 – 26.4.1** |
+| Runtime Java | Java 21 for 1.21.x; Java 25 for 26.x |
+| Plugin bytecode | Java 21 (major 65) |
 | `api-version` | `1.21.4` |
 
-已在上述 19 个服务端构建上通过 API 符号审计（0 缺口）与真机启动/功能回归（36 组音效全部解析、导航与怪物属性实跑无异常）。最低支持版本为 **1.21.4**，不兼容 1.21.1 及更旧版本。
+Verified on 19 server builds via bytecode symbol analysis (0 missing API symbols) and real-server startup/functional checks (all 36 sound cues resolve; NMS navigation and mob attributes exercised without errors). Minimum supported version is **1.21.4**; 1.21.1 and older are not supported.
 
 ---
 
-## 安装
+## Installation
 
-1. 从 [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases) 下载 `TowerWarsReborn-1.0-SNAPSHOT.jar`。
-2. 放入服务端 `plugins/` 目录并重启。
-3. 首次启动会生成 `settings.yml`、`effects.yml`、`skills.yml`、`sounds.yml`、`mobConfig.yml`、`towerConfig.yml`、`config.yml`、`managedSigns.yml` 及 `lang/` 语言文件。
-4. 按世界/竞技场配置准备地图后即可使用 `/towerwars` 命令；控制台可执行 `/towerwars boundscheck <arena>` 检查竞技场边界。
-
----
-
-## 主要玩法
-
-- **塔防对抗**：8 种可升级/专精的防御塔，按路线布防，附快捷放置物品与自动售卖/退款策略。
-- **怪物进攻**：29 种可被击杀、进化、带特殊技能的怪物，沿路径推进并消耗对方生命；支持按收入或召唤次数进化。
-- **玩家技能**：Fireball、Freeze、Nuke、Cosmic Anomaly、OverCharge，通过 `/towerwars skill` 或技能书选择，带冷却与独立配置。
-- **对局模式**：单人分路与 2 人组队（6 队 × 2 人）；开局 30 秒准备大厅，选边与技能，计时器在正式开始前冻结。
-- **派对与掉线保护**：`/towerwars party` 支持邀请/加入/踢出/解散，满员派对保证同路；对局中意外掉线可保留席位、经济与背包 `game.reconnect_grace_seconds`（默认 300 秒）。
-- **观战**：多人对局中被淘汰的队伍成员进入旁观模式，可提前 `/towerwars leave`，对局结束或断线时释放回大厅。
-- **便利功能**：自动连续召唤、快捷塔物品、互动报名牌子、GUI 竞技场编辑器、可选地图事件 `fall`（默认关闭）。
-- **数据与本地化**：SQLite 战绩统计；英文与简体中文（576 条键/语言），按客户端语言自动切换；36 组可配置音效 / 41 个原版音层。
+1. Download `TowerWarsReborn-1.0-SNAPSHOT.jar` from [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases).
+2. Place it in the server's `plugins/` directory and restart.
+3. On first start the plugin generates `settings.yml`, `effects.yml`, `skills.yml`, `sounds.yml`, `mobConfig.yml`, `towerConfig.yml`, `config.yml`, `managedSigns.yml`, and the `lang/` locale files.
+4. Prepare your arena worlds, then use `/towerwars`. From the console, `/towerwars boundscheck <arena>` reports an arena's bounds.
 
 ---
 
-## 命令与权限
+## Features
 
-| 命令 | 说明 | 权限 |
+- **Tower defence**: 8 upgradeable and specialisable towers placed along your lane, with reusable shortcut items and configurable refund policy.
+- **Lane mobs**: 29 mob types with abilities, evolution by income or summon count, and custom path navigation.
+- **Player skills**: Fireball, Freeze, Nuke, Cosmic Anomaly and OverCharge, chosen with `/towerwars skill` or the enchanted-book selector, with per-skill cooldowns and config.
+- **Match modes**: solo lanes and 2-player teams (6 teams × 2); 30-second preparation lobby with team selection and skill choice, timers frozen until the match starts.
+- **Parties & reconnect grace**: `/towerwars party invite|accept|leave|kick|list|disband|join` keeps a full party on the same lane; a mid-match disconnect holds the player's slot, economy, inventory, skill and auto-summon state for `game.reconnect_grace_seconds` (default 300 s).
+- **Spectator mode**: eliminated players in multiplayer matches enter vanilla spectator mode where they fell, can leave early with `/towerwars leave`, and are released when the match ends or on disconnect.
+- **Quality of life**: auto-summon, hotbar tower shortcuts, interactable join signs, GUI arena editor, optional `fall` map event (disabled by default).
+- **Stats & localisation**: SQLite stat tracking; English and Simplified Chinese (576 keys per locale) selected automatically from the player's client locale; 36 configurable sound cues / 41 vanilla layers.
+
+---
+
+## Commands & Permissions
+
+| Command | Description | Permission |
 |---|---|---|
-| `/towerwars join <arena> [solo\|team]` | 加入竞技场 | `towerwars.play` |
-| `/towerwars leave` | 离开当前对局/大厅 | `towerwars.play` |
-| `/towerwars arena list` | 列出竞技场 | `towerwars.list` |
-| `/towerwars skill` | 选择/查看技能 | `towerwars.skill` |
-| `/towerwars party invite\|accept\|leave\|kick\|list\|disband\|join` | 派对管理 | `towerwars.play` |
-| `/towerwars config list\|get\|set\|reload` | 查看/修改/重载可调参数 | `towerwars.config` |
-| `/towerwars mapevent <arena> [fall]` | 手动触发地图事件（控制台可用） | `towerwars.config` |
-| `/towerwars boundscheck <arena>` | 控制台专用，检查竞技场边界 | 控制台 |
-| `/towerwars forcestart` | 跳过准备倒计时 | `towerwars.forcestart` |
-| `/towerwars configure <arena>` | 打开竞技场配置界面 | `towerwars.configure` |
-| `/towerwars debug` / `increaseincome` | 调试用物品 / 增加收入 | `towerwars.debug` |
+| `/towerwars join <arena> [solo\|team]` | Join an arena | `towerwars.play` |
+| `/towerwars leave` | Leave the current match/lobby | `towerwars.play` |
+| `/towerwars arena list` | List arenas | `towerwars.list` |
+| `/towerwars skill` | Choose / inspect your skill | `towerwars.skill` |
+| `/towerwars party invite\|accept\|leave\|kick\|list\|disband\|join` | Party management | `towerwars.play` |
+| `/towerwars config list\|get\|set\|reload` | Inspect / edit / reload tunable settings | `towerwars.config` |
+| `/towerwars mapevent <arena> [fall]` | Trigger a map event (console allowed) | `towerwars.config` |
+| `/towerwars boundscheck <arena>` | Console-only arena bounds diagnostic | Console |
+| `/towerwars forcestart` | Skip the preparation countdown | `towerwars.forcestart` |
+| `/towerwars configure <arena>` | Open the GUI arena configurator | `towerwars.configure` |
+| `/towerwars debug` / `increaseincome` | Debug stick / grant income | `towerwars.debug` |
 
-快捷命令别名：`/tw`。
+Command alias: `/tw`.
 
 ---
 
-## 构建与测试
+## Build & Tests
 
-要求 **JDK 21**，Gradle Wrapper 8.14.1；`paperweight.userdev` 使用 Paper 1.21.4 dev bundle，首次构建需下载依赖（约数百 MB）。
+Requires **JDK 21** and Gradle Wrapper 8.14.1; `paperweight.userdev` uses the Paper 1.21.4 dev bundle, so the first build downloads a few hundred MB of dependencies.
 
 ```bash
-./gradlew build -x test     # 生成 build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
+./gradlew build -x test     # produce build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
 ```
 
-单元测试为纯 JUnit 5（不依赖 Bukkit 运行时），共 18 个测试类 / 193 个用例，CI（[build.yml](.github/workflows/build.yml)）会用 JUnit Platform Console Standalone 扫描 `build/classes/java/main` 与 `build/classes/java/test` 执行。
+Unit tests are plain JUnit 5 with no Bukkit runtime dependency: 18 test classes / 193 tests. CI ([build.yml](.github/workflows/build.yml)) runs them via the JUnit Platform Console Standalone over `build/classes/java/main` and `build/classes/java/test`.
 
 ---
 
-## 协议
+## License
 
-本项目沿用原作 [PAKO25/TowerWarsReborn](https://github.com/PAKO25/TowerWarsReborn) 的 **GPL-3.0** 协议，详见 [LICENSE](LICENSE)。
+Distributed under **GPL-3.0**, inherited from [PAKO25/TowerWarsReborn](https://github.com/PAKO25/TowerWarsReborn). See [LICENSE](LICENSE).
