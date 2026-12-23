@@ -1,0 +1,135 @@
+# ============================================================================
+#  TowerWarsReborn — detailed effect / ability numbers
+# ============================================================================
+#  These were hardcoded in the Java sources before; they are now tunable here.
+#  Values are fractions unless noted: 0.4 = 40%.
+#  Reload with `/towerwars config reload` (or restart).
+# ============================================================================
+
+# Base movement speed applied to every monster (old MobBuilder.BaseSpeed).
+base_speed: 0.15
+
+witch:
+  # Weakness applied by Witch I / Witch II: fraction of damage amplified.
+  weakness_level1: 0.4
+  weakness_level2: 0.8
+  # Weakness duration in seconds.
+  weakness_duration: 10
+
+slime:
+  # Slow amplifier per level / prestige (0.25 = 25% slower).
+  slow_level1: 0.25
+  slow_level2: 0.3
+  slow_level3: 0.4
+  slow_prestige1: 0.9
+  slow_prestige2: 0.6
+  slow_duration: 4
+
+tesla:
+  # Slow applied to the last target (old hardcoded 0.3).
+  slow_amplifier: 0.3
+  # Damage multiplier added per consecutive hit (0.5 = +50%).
+  chain_step: 0.5
+  chain_cap_level1: 1.0
+  chain_cap_level2: 2.0
+
+villager:
+  # Reload boost (1.1 = +10% attack speed) from a Villager II protector.
+  # Read by Tower.refreshVillagerBoosts (Tower.java).
+  reload_boost: 1.1
+
+web:
+  # Original: Black Spider / Spider Jockey webs make towers stop firing
+  # completely. true = full stop (ignores the slow_* values below).
+  # false = legacy behaviour: attack-speed reduction only.
+  stop_tower: true
+  # Range (blocks) and duration (seconds) of the web slow.
+  range: 5
+  duration: 2
+  # Legacy attack-speed reduction if stop_tower is false.
+  black_spider_slow: 0.2
+  spider_jockey_slow: 0.4
+
+dodge:
+  # Chance to completely dodge area-of-effect attacks.
+  wolf: 0.33
+  rabbit: 0.5
+  wild_cat: 1.0
+
+heal:
+  # Heal per tick as a fraction of max health, and heal radius.
+  priest: 0.2
+  high_priest: 0.4
+  range: 5
+
+endermite:
+  # Teleport distance in blocks.
+  tp_distance: 5
+
+stun:
+  # Creeper / Charged Creeper stun: radius and duration in seconds.
+  creeper_range: 5
+  charged_creeper_range: 8
+  duration: 2
+
+blind:
+  # Squid blind: radius, amplifier and duration.
+  range: 5
+  amplifier: 0.33
+  duration: 5
+
+absorb:
+  # Damage absorption fraction for Leather / Gold / Diamond Zombie and Ghast.
+  leather_zombie: 0.25
+  gold_zombie: 0.6
+  diamond_zombie: 0.8
+  ghast: 1.0
+  # Radius (blocks) in which absorbers protect nearby monsters, and in which a
+  # Ghast absorbs debuffs (slow / weakness / stun / burn) from nearby monsters.
+  range: 5
+
+reduce_slow:
+  # Wild Horse ignores this fraction of incoming slow effects.
+  wild_horse: 0.5
+
+burn:
+  # Magma Infernal burn: fraction of max health lost per second, and duration.
+  # TWMob.applyBurn uses duration_seconds as the burn duration (the old
+  # hardcoded call was 5 seconds); percent_per_second is the max-health loss
+  # per second while burning.
+  percent_per_second: 0.005
+  duration_seconds: 5
+
+enderman:
+  # Enderman II deals this fraction of the target's current health as damage.
+  current_health_percent: 0.1
+
+death_rider:
+  # Growth per summon, and cap on the number of summons that count for the
+  # Death Rider's own health / speed growth (old hardcoded 300).
+  health_percent_per_summon: 0.03
+  speed_per_summon: 0.1
+  max_summons_for_bonus: 300
+
+summoning_bonus:
+  # Cap on the number of summons counted for all non-Death-Rider summoning
+  # bonuses (old hardcoded 300). The per-summon scaling denominators stay in
+  # MobState (x2 / x3) and are not configurable here.
+  max_summons_for_bonus: 300
+
+mob_evolution:
+  # Advanced (evolved) monsters scale with the player's income.
+  # The next evolution requires income above cost * income_evolution_base,
+  # multiplied by cost_multiplier for every further star. An evolved monster
+  # costs cost * cost_multiplier^stars and gives income * income_multiplier^stars.
+  cost_multiplier: 1.7
+  income_multiplier: 1.5
+  income_evolution_base: 16
+  # Maximum number of income-based evolution stars (old hardcoded cap 5).
+  max_evolution: 5
+  # Fraction of the base shop cost needed as income to unlock the advanced form.
+  unlock_cost_fraction: 0.2
+  # Special rule: Ghast evolves into Death Rider once the player's income
+  # exceeds this value (old hardcoded 400000), instead of the advanced form's
+  # own shop cost.
+  ghast_evolution_income: 400000

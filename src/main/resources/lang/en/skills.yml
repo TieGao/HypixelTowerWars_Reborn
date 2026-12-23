@@ -1,0 +1,57 @@
+# Player skills: selection menu, skill item, casting feedback and cooldowns.
+# Numbers in these messages are filled in from skills.yml at runtime.
+
+skill.menu.title: "&6Select a Skill"
+skill.menu.cooldown: "&7Cooldown: &e{0}s"
+skill.menu.selected: "&a✔ Selected"
+skill.menu.click_select: "&eClick to select"
+skill.menu.disabled: "&cDisabled on this server"
+
+skill.fireball.name: "&cFireball"
+skill.fireball.description: "Launch a ghast fireball. Its explosion damages monsters near the impact."
+skill.freeze.name: "&bFreeze"
+skill.freeze.description: "Freeze every monster in your lane for a short time. Frozen monsters can still be attacked by towers."
+skill.nuke.name: "&4Nuke"
+skill.nuke.description: "Deal a percentage of maximum health as damage to every monster in your lane."
+skill.cosmic_anomaly.name: "&5Cosmic Anomaly"
+skill.cosmic_anomaly.description: "Open a 3x3 portal on your lane. It swallows monsters that step into it and sends full-health copies to every other lane."
+skill.overcharge.name: "&6OverCharge"
+skill.overcharge.description: "Double the damage and attack speed of a selected tower for a short time."
+
+skill.item.name: "&6Skill: {0}"
+skill.item.lore:
+  - "{0}"
+  - "&7Cooldown: &e{1}s"
+  - "&eRight-click to cast"
+skill.item.lore_ready: "&aReady"
+skill.item.lore_cooldown: "&cOn cooldown: &e{0}s"
+
+skill.selected: "&aSelected skill: {0}&a."
+skill.current: "&eCurrent skill: {0}&e."
+skill.locked_in_game: "&cYour skill is locked once the game has started."
+skill.unknown: "&cUnknown skill: {0}"
+skill.usage: "&eUsage: /towerwars skill [fireball|freeze|nuke|cosmic_anomaly|overcharge]"
+skill.no_permission: "&cNo permission."
+skill.disabled: "&c{0} is disabled on this server."
+
+skill.not_in_game: "&cYou can only use skills during a game."
+skill.dead: "&cYou cannot use skills while dead."
+skill.cooldown: "&c{0} is on cooldown ({1}s left)."
+skill.no_target: "&cNo valid target."
+skill.no_targets: "&cThere are no monsters in your lane."
+
+skill.fireball.hit: "&aFireball hit {0} monster(s)."
+skill.fireball.miss: "&eFireball missed every monster."
+skill.freeze.cast: "&bFroze {0} monster(s) in your lane for {1}s."
+skill.nuke.cast: "&4Nuke damaged {0} monster(s) in your lane."
+
+skill.cosmic_anomaly.portal_created: "&dCosmic Anomaly portal created for {0}s."
+skill.cosmic_anomaly.invalid_location: "&cPlace the portal on the ground inside your own lane."
+skill.cosmic_anomaly.swallowed: "&dThe portal swallowed {0} monster(s)."
+skill.cosmic_anomaly.copied: "&dCopies sent to other lanes: {0}."
+skill.cosmic_anomaly.expired_empty: "&eThe portal expired without swallowing any monsters. Place it on the lane ahead of approaching monsters."
+
+skill.overcharge.applied: "&6OverCharge active on {0}&6: x{1} damage and attack speed for {2}s."
+skill.overcharge.refreshed: "&6OverCharge refreshed on {0}&6 for {1}s."
+skill.overcharge.ended: "&eOverCharge ended on {0}&e."
+skill.overcharge.invalid_target: "&cThat tower cannot be overcharged."

@@ -1,0 +1,955 @@
+package io.github.pako25.towerWars.Player;
+
+import io.github.pako25.towerWars.Arena.MobType;
+import io.github.pako25.towerWars.Arena.Track;
+import io.github.pako25.towerWars.Audio.GameSounds;
+import io.github.pako25.towerWars.Audio.SoundCue;
+import io.github.pako25.towerWars.Editor.ArenaEditor;
+import io.github.pako25.towerWars.Editor.EditorOptionsInventory;
+import io.github.pako25.towerWars.GameManagment.Game;
+import io.github.pako25.towerWars.GameManagment.GameManager;
+import io.github.pako25.towerWars.GameManagment.PlayerStats;
+import io.github.pako25.towerWars.GameManagment.ReconnectRules;
+import io.github.pako25.towerWars.Player.Inventories.PlaceTowerInventory;
+import io.github.pako25.towerWars.Player.Inventories.SummonMobInventory;
+import io.github.pako25.towerWars.Player.Inventories.UpgradeTowerInventory;
+import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.Skill.SkillType;
+import io.github.pako25.towerWars.Tower.Tower;
+import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.team.TeamRules;
+import io.github.pako25.towerWars.team.TeamState;
+import io.github.pako25.towerWars.util.ItemIdentity;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.title.Title;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.util.*;
+
+public class TWPlayer {
+    private static final Map<UUID, TWPlayer> TWPlayerMap = new HashMap<>();
+
+    private PlaceTowerInventory placeTowerInventory;
+    private SummonMobInventory summonMobInventory;
+    private ArenaEditor activeArenaEditor;
+    private Player player;
+    private final JavaPlugin plugin;
+    private Track track;
+    private Game game;
+    /**
+     * Shared gold/income pool of this player's lane/team. Null outside a game;
+     * solo games use a one-person team so behaviour is unchanged. Monster stock
+     * stays in the per-player {@link #stock} field (never shared).
+     */
+    private TeamState team;
+    private Location placeTowerClickLocation;
+    private Sidebar sidebar;
+    private boolean inGame = false;
+    private boolean inEditor = false;
+    private boolean inLobby = false;
+    /** True during the 30-second pre-match team/skill preparation phase. */
+    private boolean preparing = false;
+    /** True after elimination while the rest of the match is still running. */
+    private boolean spectating = false;
+    /** Match being watched while {@link #spectating} is true; null otherwise. */
+    private Game spectatingGame;
+    /** True while an active-match player is offline inside the reconnect grace. */
+    private boolean reconnecting = false;
+    private long reconnectExpiresAtMillis = 0L;
+    private int reconnectTaskId = -1;
+    /** Inventory held in memory while disconnected; the saved player data stays empty. */
+    private ItemStack[] savedReconnectContents;
+    private ItemStack[] savedReconnectArmor;
+    private ItemStack savedReconnectOffhand;
+    private Location locationBeforeGame;
+    private BossBar bossBar;
+
+    private int coin = 0;
+    private int income = 0;
+    private int stock = 30;
+    /** Selected player skill (persisted in skills-data.yml by SkillManager). */
+    private SkillType skillType;
+    /** Game tick at which the current skill cooldown ends; 0 means ready. */
+    private int skillReadyTick = 0;
+
+    private TWPlayer(Player player, JavaPlugin plugin) {
+        this.player = player;
+        this.plugin = plugin;
+    }
+
+    public static TWPlayer newTWPlayer(Player player, JavaPlugin plugin) {
+        TWPlayer TWPlayer = new TWPlayer(player, plugin);
+        TWPlayerMap.put(player.getUniqueId(), TWPlayer);
+        PlayerStats.getStats(player.getUniqueId());
+        return TWPlayer;
+    }
+
+    public static Collection<TWPlayer> getTWPlayerCollection() {
+        return TWPlayerMap.values();
+    }
+
+    public static void removePlayer(UUID uuid) {
+        TWPlayerMap.remove(uuid);
+    }
+
+    /** Removes only when the map still points at {@code expected} (guards stale objects). */
+    public static void removePlayer(UUID uuid, TWPlayer expected) {
+        TWPlayerMap.remove(uuid, expected);
+    }
+
+    public static TWPlayer getTWPlayer(UUID uuid) {
+        return TWPlayerMap.get(uuid);
+    }
+
+    public Player getPlayer() {
+        return player;
+    }
+
+    public void openSummonMobInventory() {
+        if (!inGame) return;
+        if (summonMobInventory == null) {
+            summonMobInventory = new SummonMobInventory(plugin, this);
+        }
+        player.openInventory(summonMobInventory.getInventory());
+    }
+
+    public void clickOnBlock(Location targetBlock) {
+        if (!inGame) return;
+        if (track.isBlockOccupiedByTower(targetBlock)) {
+            openTowerMenu(targetBlock);
+        } else {
+            openPlaceTowerInventory(targetBlock);
+        }
+    }
+
+    public void openPlaceTowerInventory(Location targetBlock) {
+        if (!inGame) return;
+        boolean onTrack = track.isLocationInsideTrackBounds(targetBlock);
+        if (!onTrack) return;
+
+        placeTowerClickLocation = targetBlock;
+        if (placeTowerInventory == null) {
+            placeTowerInventory = new PlaceTowerInventory(plugin, this);
+        }
+        placeTowerInventory.loadInventory();
+        player.openInventory(placeTowerInventory.getInventory());
+    }
+
+    public void openTowerMenu(Location location) {
+        if (!inGame) return;
+        player.openInventory(new UpgradeTowerInventory(plugin, this, track.getTowers().get(location), location).getInventory());
+    }
+
+    public Track getTrack() {
+        return track;
+    }
+
+    public boolean summonMob(MobType mobType, int cost, int income) {
+        return summonMob(mobType, cost, income, true);
+    }
+
+    /**
+     * @param playSound false for auto-summon (one silent summon per second);
+     *                  manual menu / shortcut uses keep the audible click
+     */
+    public boolean summonMob(MobType mobType, int cost, int income, boolean playSound) {
+        if (!inGame || track == null || game == null) return false;
+        if (game.isSummonProtected()) {
+            player.sendMessage(Lang.c(player, "game.summon_protection", game.getSummonProtectionSecondsLeft()));
+            return false;
+        }
+        if (cost > getCoin()) {
+            return false;
+        }
+        // Death Rider has "Infinite Stocks": it never consumes or requires the
+        // shared stock pool (Full Guide tooltip; namu: "Stock 무제한").
+        if (mobType != MobType.DEATH_RIDER) {
+            if (stock < 1) return false;
+            stock--;
+        }
+        deductCoin(cost);
+        if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGold_spent(cost);
+        if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseMobs_sent();
+        increaseIncome(income);
+        updateSidebar(false);
+        track.getMobStates().getMobState(mobType).incrementSummon();
+        game.sendMonstersFrom(track.getUUID(), mobType, this);
+        if (playSound) GameSounds.play(player, SoundCue.SUMMON_SENT);
+        return true;
+    }
+
+    public boolean placeTower(TowerType towerType, int level, int prestige, Component towerName) {
+        int cost = Tower.getTowerBuyCost(towerType, level, prestige);
+        if (!track.hasSpaceLeft()) {
+            player.sendMessage(Lang.c(player, "player.max_towers"));
+            return false;
+        }
+        boolean success = buyForCoin(cost);
+        if (success) {
+            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseTowers_placed();
+            track.placeTower(towerType, placeTowerClickLocation, level, prestige);
+            player.sendMessage(Lang.c(player, "player.tower_placed",
+                    towerName,
+                    Component.text(cost, NamedTextColor.GOLD),
+                    Component.text("(" + track.getTowers().size() + "/" + track.getMaxTowers() + ")", NamedTextColor.GRAY)));
+        }
+        return success;
+    }
+
+    /**
+     * Places a tower at an explicit location instead of the block remembered by
+     * {@link #openPlaceTowerInventory(Location)}. Used by tower shortcut items so
+     * a right-click can place the configured tower directly. All existing checks
+     * (tower limit, gold, stats and messages) still run in
+     * {@link #placeTower(TowerType, int, int, Component)}.
+     */
+    public boolean placeTowerAt(TowerType towerType, int level, int prestige, Component towerName, Location location) {
+        placeTowerClickLocation = location;
+        return placeTower(towerType, level, prestige, towerName);
+    }
+
+    public void gameStart(Track track, Game game) {
+        this.preparing = false;
+        this.track = track;
+        this.game = game;
+        // Shared gold/income live on the team state, initialised once per team
+        // by Track before it calls gameStart for each member.
+        this.team = track.getTeamState();
+        inGame = true;
+        inLobby = false;
+
+        // Stock is personal (not shared between team members).
+        stock = TeamRules.startingStock(track.getMode(),
+                Settings.getInt("game.starting_stock"), Settings.getInt("teams.starting_stock"));
+
+        // Sidebar is built after the team state is attached so it starts from
+        // the team's actual starting gold/income (solo or team values).
+        this.sidebar = new Sidebar(game, this);
+
+        clearBossBar();
+        player.sendMessage(Lang.c(player, "game.started"));
+        if (track.isTeam()) player.sendMessage(Lang.c(player, "teams.started"));
+        // Optional arena `playerSpawn: [x, y, z]` wins; otherwise keep the
+        // legacy teleport two blocks above the lane spawn.
+        Location spawnLocation = track.getPlayerSpawn() != null
+                ? track.getPlayerSpawn().clone()
+                : track.getTrackSpawn().clone().add(0, 2, 0);
+        player.teleport(spawnLocation);
+        player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(true);
+        player.setFlying(true);
+        player.getInventory().clear();
+        player.setInvulnerable(true);
+        player.setFoodLevel(20);
+        player.setSaturation(20F);
+        player.setHealth(20);
+
+        ItemStack placeTowerItem = new ItemStack(Material.ARMOR_STAND, 1);
+        ItemMeta placeTowerItemMeta = placeTowerItem.getItemMeta();
+        placeTowerItemMeta.displayName(Lang.c(player, "player.item.place_tower"));
+        placeTowerItem.setItemMeta(placeTowerItemMeta);
+        ItemIdentity.mark(placeTowerItem, plugin, ItemIdentity.PLACE_TOWER);
+
+        ItemStack summonMobItem = new ItemStack(Material.NETHER_STAR, 1);
+        ItemMeta summonMobItemMeta = summonMobItem.getItemMeta();
+        summonMobItemMeta.displayName(Lang.c(player, "player.item.summon_mob"));
+        summonMobItem.setItemMeta(summonMobItemMeta);
+        ItemIdentity.mark(summonMobItem, plugin, ItemIdentity.SUMMON_MOB);
+
+        ItemStack upgradeTowerItem = new ItemStack(Material.EXPERIENCE_BOTTLE, 1);
+        ItemMeta upgradeTowerItemMeta = upgradeTowerItem.getItemMeta();
+        upgradeTowerItemMeta.displayName(Lang.c(player, "player.item.upgrade_tower"));
+        upgradeTowerItem.setItemMeta(upgradeTowerItemMeta);
+        ItemIdentity.mark(upgradeTowerItem, plugin, ItemIdentity.UPGRADE_TOWER);
+
+        player.getInventory().addItem(placeTowerItem);
+        player.getInventory().addItem(summonMobItem);
+        player.getInventory().addItem(upgradeTowerItem);
+        // Resets the skill cooldown, resolves the saved/default skill and gives
+        // the skill item (a BLAZE_ROD identified by the tw_item PDC tag).
+        SkillManager.getInstance().onGameStart(this);
+        GameSounds.play(player, SoundCue.GAME_START);
+    }
+
+    public void gameEnd(boolean lost) {
+        gameEnd(lost, true);
+    }
+
+    /**
+     * @param showTitle false when the player left their team mid-game: their
+     *                  game state is cleaned up and counted as a loss, but the
+     *                  "team lost" title would be wrong because the teammate
+     *                  keeps playing.
+     */
+    public void gameEnd(boolean lost, boolean showTitle) {
+        boolean wasTeam = track != null && track.isTeam();
+        boolean cancelled = game != null && game.isCancelled();
+        releaseActiveGameState();
+        if (player.isOnline()) {
+            player.setAllowFlight(false);
+            player.setFlying(false);
+            if (locationBeforeGame != null) {
+                player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+            }
+        }
+        finishGame(lost, wasTeam, cancelled, showTitle);
+        if (!player.isOnline()) {
+            // Offline participation settled (grace expired, lane died while
+            // away, or team won while away): drop the retained TWPlayer so the
+            // next login starts fresh as a normal lobby player.
+            UUID id = player.getUniqueId();
+            TWPlayer.removePlayer(id, this);
+            PlayerStats.closePlayerInstance(id);
+        }
+    }
+
+    /**
+     * Switches an eliminated player into vanilla spectator mode while the rest
+     * of the match continues. Active-game state (skills, sidebar, inventory,
+     * protection) is released exactly like a normal game end, but instead of
+     * teleporting back to the lobby the player stays where they are and can
+     * fly around to watch. The loss stat, title and sound are still recorded.
+     */
+    public void enterSpectator(Game game) {
+        if (game == null || spectatingGame != null) return;
+        boolean wasTeam = track != null && track.isTeam();
+        releaseActiveGameState();
+        spectating = true;
+        spectatingGame = game;
+        game.addSpectator(this);
+        player.setGameMode(GameMode.SPECTATOR);
+        player.setInvulnerable(true);
+        player.setFireTicks(0);
+        player.setFallDistance(0F);
+        player.setHealth(20.0);
+        player.setFoodLevel(20);
+        player.setSaturation(20F);
+        player.sendMessage(Lang.c(player, "spectator.entered"));
+        finishGame(true, wasTeam, false, true);
+    }
+
+    /**
+     * Leaves spectator mode and returns to the lobby location.
+     *
+     * @param matchEnded true when the match just finished (different message),
+     *                   false when the spectator chose to stop watching
+     */
+    public void leaveSpectator(boolean matchEnded) {
+        if (!spectating) return;
+        spectating = false;
+        spectatingGame = null;
+        player.setFireTicks(0);
+        player.setFallDistance(0F);
+        player.setHealth(20.0);
+        player.setFoodLevel(20);
+        player.setSaturation(20F);
+        if (!player.isOnline()) return;
+        player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(false);
+        player.setFlying(false);
+        player.setInvulnerable(false);
+        if (locationBeforeGame != null) {
+            player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+        }
+        player.sendMessage(Lang.c(player, matchEnded ? "spectator.match_over" : "spectator.left"));
+    }
+
+    /**
+     * Clears spectator state on disconnect without teleporting or messaging.
+     * The game mode is reset while the quitting player is still online so the
+     * saved player data does not keep SPECTATOR for the next login.
+     */
+    public void clearSpectatorOnQuit() {
+        if (!spectating) return;
+        spectating = false;
+        spectatingGame = null;
+        if (player.isOnline()) {
+            player.setGameMode(GameMode.ADVENTURE);
+            player.setAllowFlight(false);
+            player.setFlying(false);
+            player.setInvulnerable(false);
+            // Keep the next login out of the arena the spectator was watching.
+            if (locationBeforeGame != null) {
+                player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+            }
+        }
+    }
+
+    public boolean isSpectating() {
+        return spectating;
+    }
+
+    /** Match being watched after elimination, or null when not spectating. */
+    public Game getSpectatingGame() {
+        return spectatingGame;
+    }
+
+    // ------------------------------------------------------------------
+    // Mid-match disconnect grace / reconnect
+    // ------------------------------------------------------------------
+
+    /** True after an active-match disconnect while the grace timer is pending. */
+    public boolean isReconnecting() {
+        return reconnecting;
+    }
+
+    /** False while this object holds the offline Player during the grace window. */
+    public boolean isOnline() {
+        return player != null && player.isOnline();
+    }
+
+    public long getReconnectExpiresAtMillis() {
+        return reconnectExpiresAtMillis;
+    }
+
+    /**
+     * Holds an active participant's lane/team slot after a disconnect.
+     * The inventory is snapshotted in memory and cleared from the outgoing
+     * Player so the saved player data stays clean; the expiry task applies
+     * the old disconnect-forfeit path if the player does not return in time.
+     *
+     * @return false when the grace is disabled or could not be scheduled, in
+     *         which case the caller falls back to immediate leave handling
+     */
+    private boolean beginReconnectGrace() {
+        int configuredSeconds = Settings.getInt("game.reconnect_grace_seconds");
+        if (!ReconnectRules.isEnabled(configuredSeconds) || track == null || game == null) return false;
+        int seconds = ReconnectRules.effectiveGraceSeconds(configuredSeconds);
+        cancelReconnectTask();
+        discardSavedReconnectInventory();
+        snapshotAndClearReconnectInventory();
+        // Leave the outgoing player's saved position/abilities in lobby state
+        // so that if the grace expires (or the match ends while they are away)
+        // their next login starts in the lobby instead of on the arena lane.
+        // A timely reconnect is teleported back to the lane in
+        // restoreAfterReconnect.
+        player.setAllowFlight(false);
+        player.setFlying(false);
+        player.setInvulnerable(false);
+        player.setFireTicks(0);
+        if (locationBeforeGame != null) {
+            player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+        }
+        reconnecting = true;
+        reconnectExpiresAtMillis = System.currentTimeMillis() + seconds * 1000L;
+        try {
+            BukkitTask expiry = plugin.getServer().getScheduler().runTaskLater(
+                    plugin, this::expireReconnectGrace, ReconnectRules.graceTicks(seconds));
+            reconnectTaskId = expiry.getTaskId();
+        } catch (RuntimeException ex) {
+            // Plugin is disabling / scheduler unavailable: no grace possible.
+            reconnectTaskId = -1;
+            reconnecting = false;
+            reconnectExpiresAtMillis = 0L;
+            discardSavedReconnectInventory();
+            return false;
+        }
+        try {
+            if (sidebar != null) sidebar.delete();
+        } catch (Exception ignored) {
+            // Sidebar cleanup on quit is best-effort.
+        }
+        sidebar = null;
+        try {
+            player.closeInventory();
+        } catch (RuntimeException ignored) {
+            // Player may already be in the middle of disconnecting.
+        }
+        // Tell online lane/team mates why this member is (temporarily) gone.
+        for (TWPlayer member : new ArrayList<>(track.getMembers())) {
+            if (member == this || !member.isOnline()) continue;
+            Player mate = member.getPlayer();
+            mate.sendMessage(Lang.c(mate, "reconnect.track_held", player.displayName(), seconds));
+        }
+        return true;
+    }
+
+    private void snapshotAndClearReconnectInventory() {
+        PlayerInventory inventory = player.getInventory();
+        ItemStack[] contents = inventory.getContents();
+        savedReconnectContents = new ItemStack[contents.length];
+        for (int i = 0; i < contents.length; i++) {
+            savedReconnectContents[i] = contents[i] == null ? null : contents[i].clone();
+        }
+        ItemStack[] armor = inventory.getArmorContents();
+        savedReconnectArmor = new ItemStack[armor.length];
+        for (int i = 0; i < armor.length; i++) {
+            savedReconnectArmor[i] = armor[i] == null ? null : armor[i].clone();
+        }
+        ItemStack offhand = inventory.getItemInOffHand();
+        savedReconnectOffhand = offhand == null ? null : offhand.clone();
+        inventory.clear();
+        inventory.setArmorContents(new ItemStack[armor.length]);
+        inventory.setItemInOffHand(null);
+        player.setItemOnCursor(null);
+    }
+
+    private void restoreReconnectInventory(Player target) {
+        if (target == null) return;
+        PlayerInventory inventory = target.getInventory();
+        inventory.clear();
+        target.setItemOnCursor(null);
+        if (savedReconnectContents != null) inventory.setContents(savedReconnectContents);
+        if (savedReconnectArmor != null) inventory.setArmorContents(savedReconnectArmor);
+        if (savedReconnectOffhand != null) inventory.setItemInOffHand(savedReconnectOffhand);
+        discardSavedReconnectInventory();
+    }
+
+    private void discardSavedReconnectInventory() {
+        savedReconnectContents = null;
+        savedReconnectArmor = null;
+        savedReconnectOffhand = null;
+    }
+
+    private void cancelReconnectTask() {
+        if (reconnectTaskId != -1) {
+            try {
+                plugin.getServer().getScheduler().cancelTask(reconnectTaskId);
+            } catch (RuntimeException ignored) {
+                // Scheduler already stopped with the plugin.
+            }
+            reconnectTaskId = -1;
+        }
+    }
+
+    /**
+     * Scheduled expiry: the player did not reconnect in time, so apply the
+     * old disconnect-forfeit handling now (offline-safe).
+     */
+    private void expireReconnectGrace() {
+        reconnectTaskId = -1;
+        if (!reconnecting) return;
+        reconnecting = false;
+        reconnectExpiresAtMillis = 0L;
+        discardSavedReconnectInventory();
+        if (inGame) {
+            GameManager.getInstance().leaveQueue(this);
+            inGame = false;
+            track = null;
+            game = null;
+            team = null;
+            sidebar = null;
+        }
+        SkillManager.getInstance().onPlayerLeave(this);
+        UUID id = player.getUniqueId();
+        PlayerStats.closePlayerInstance(id);
+        TWPlayer.removePlayer(id, this);
+    }
+
+    /**
+     * Called from {@code PlayerJoinEvent} before creating a fresh TWPlayer.
+     * If this UUID has a live grace record and the window has not elapsed,
+     * reattach the new Player object and restore inventory, position, flight,
+     * sidebar and lane membership. Returns false when a fresh lobby TWPlayer
+     * should be created instead.
+     */
+    public boolean restoreAfterReconnect(Player newPlayer) {
+        if (!reconnecting || newPlayer == null || player == null
+                || !newPlayer.getUniqueId().equals(player.getUniqueId())) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (!ReconnectRules.canRestore(reconnecting, inGame && game != null && track != null,
+                now, reconnectExpiresAtMillis)) {
+            // Expired by wall clock, or state was already torn down: finish the
+            // old participation and let the caller create a fresh lobby entry.
+            expireReconnectGrace();
+            return false;
+        }
+        int secondsLeft = ReconnectRules.remainingSeconds(now, reconnectExpiresAtMillis);
+        cancelReconnectTask();
+        reconnecting = false;
+        reconnectExpiresAtMillis = 0L;
+        this.player = newPlayer;
+        restoreReconnectInventory(newPlayer);
+        newPlayer.closeInventory();
+        newPlayer.setGameMode(GameMode.ADVENTURE);
+        Location spawnLocation = track.getPlayerSpawn() != null
+                ? track.getPlayerSpawn().clone()
+                : track.getTrackSpawn().clone().add(0, 2, 0);
+        newPlayer.teleport(spawnLocation);
+        newPlayer.setAllowFlight(true);
+        newPlayer.setFlying(true);
+        newPlayer.setInvulnerable(true);
+        newPlayer.setFireTicks(0);
+        newPlayer.setFallDistance(0F);
+        newPlayer.setHealth(20.0);
+        newPlayer.setFoodLevel(20);
+        newPlayer.setSaturation(20F);
+        // Rebuild the sidebar against the new Player object (the old
+        // scoreboard was deleted on disconnect).
+        this.sidebar = new Sidebar(game, this);
+        updateSidebar(true);
+        newPlayer.sendMessage(Lang.c(newPlayer, "reconnect.restored", secondsLeft));
+        if (track.isTeam()) {
+            for (TWPlayer member : new ArrayList<>(track.getMembers())) {
+                if (member == this || !member.isOnline()) continue;
+                Player mate = member.getPlayer();
+                mate.sendMessage(Lang.c(mate, "reconnect.teammate_returned", newPlayer.displayName()));
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Shared cleanup for leaving active play (lobby return, elimination into
+     * spectator mode, forfeit). Clears skill state, sidebar, inventory and
+     * protection while the old track/game references are still set.
+     */
+    private void releaseActiveGameState() {
+        // Clean up cooldowns, portals and fireballs owned by this lane while
+        // the track reference is still available.
+        SkillManager.getInstance().onGameEnd(this, track);
+        preparing = false;
+        inGame = false;
+        track = null;
+        game = null;
+        team = null;
+        try {
+            if (sidebar != null) sidebar.delete();
+        } catch (Exception e) {
+            System.out.println("Sidebar couldn't be deleted.");
+        }
+        sidebar = null;
+        cancelReconnectTask();
+        reconnecting = false;
+        reconnectExpiresAtMillis = 0L;
+        discardSavedReconnectInventory();
+        if (player != null && player.isOnline()) {
+            player.getInventory().clear();
+            player.closeInventory();
+            player.setInvulnerable(false);
+        }
+    }
+
+    /**
+     * Records the result and shows the winner/loser title and sound. Shared
+     * by normal lobby return and by elimination into spectator mode.
+     */
+    private void finishGame(boolean lost, boolean wasTeam, boolean cancelled, boolean showTitle) {
+        if (lost) {
+            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_lost();
+            if (showTitle && player.isOnline())
+                player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.lost" : "game.lost"), Component.text(""), Title.DEFAULT_TIMES));
+        } else {
+            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_won();
+            if (showTitle && player.isOnline())
+                player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.won" : "game.won"), Component.text(""), Title.DEFAULT_TIMES));
+        }
+
+        // Plugin disable / cancelAllGames reuses staleMate() -> gameEnd(true);
+        // do not play a defeat/victory cue for a match that was merely aborted.
+        if (showTitle && !cancelled && player.isOnline())
+            GameSounds.play(player, lost ? SoundCue.DEFEAT : SoundCue.VICTORY);
+
+        if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).saveToDatabase();
+    }
+
+    public void openArenaEditorInventory(ArenaEditor arenaEditor) {
+        player.openInventory(new EditorOptionsInventory(plugin, this, arenaEditor).getInventory());
+    }
+
+    public void leaveServer() {
+        clearBossBar();
+        if (spectating) {
+            Game watched = spectatingGame;
+            clearSpectatorOnQuit();
+            if (watched != null) watched.removeSpectator(this);
+        }
+        if (preparing) {
+            GameManager.getInstance().leaveQueue(this);
+            preparing = false;
+            track = null;
+            game = null;
+            team = null;
+        }
+        if (inGame) {
+            // Mid-match disconnect: hold lane/team state for the configured
+            // grace window so an accidental disconnect can reconnect. When
+            // the grace is disabled/zero we fall through to the old immediate
+            // forfeit path below.
+            if (beginReconnectGrace()) return;
+            GameManager.getInstance().leaveQueue(this);
+            inGame = false;
+            track = null;
+            game = null;
+            team = null;
+            sidebar = null;
+        }
+        if (inEditor) {
+            ArenaEditor.closeInstanceByPlayer(this, true);
+        }
+        if (inLobby) {
+            GameManager.getInstance().leaveQueue(this);
+        }
+        SkillManager.getInstance().onPlayerLeave(this);
+        PlayerStats.closePlayerInstance(player.getUniqueId());
+    }
+
+    public void updateSidebar(boolean tracksChanged) {
+        if (sidebar == null || game == null || !player.isOnline()) return;
+        sidebar.updateSidebar(getCoin(), getIncome(), game.getIncomeTimer(), game.getGameTimer(), tracksChanged);
+    }
+
+    public void clearBossBar() {
+        if (bossBar != null) {
+            player.hideBossBar(bossBar);
+            bossBar = null;
+        }
+    }
+
+    public void setBossBar(BossBar bossBar) {
+        if (this.bossBar != null) clearBossBar();
+        this.bossBar = bossBar;
+        player.showBossBar(bossBar);
+    }
+
+    /**
+     * Adds one income payment to the shared team pool and tells this player
+     * about it. {@code Track.giveIncome()} uses the once-per-team path instead
+     * (adds the pool once, then calls {@link #sendIncomeMessage(int)} on every
+     * member), so a two-player team never gets paid twice.
+     */
+    public void recieveIncome() {
+        if (team != null) {
+            int amount = team.getIncome();
+            team.addCoin(amount);
+            sendIncomeMessage(amount);
+        } else {
+            coin += income;
+            sendIncomeMessage(income);
+        }
+    }
+
+    /** Sends the "+X gold" passive-income line to this player only. */
+    public void sendIncomeMessage(int amount) {
+        if (!player.isOnline()) return;
+        player.sendMessage(Lang.c(player, "player.income_received",
+                Component.text("+" + amount, NamedTextColor.GOLD)));
+    }
+
+    public void increaseCoin(int amount) {
+        if (team != null) team.addCoin(amount);
+        else coin += amount;
+    }
+
+    public void increaseIncome(int amount) {
+        if (team != null) team.addIncome(amount);
+        else income += amount;
+    }
+
+    public boolean buyForCoin(int amount) {
+        boolean success;
+        if (team != null) {
+            success = team.spend(amount);
+        } else {
+            success = amount >= 0 && amount <= coin;
+            if (success) coin = coin - amount;
+        }
+        if (success) {
+            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGold_spent(amount);
+            return true;
+        }
+        player.sendMessage(Lang.c(player, "player.not_enough_gold"));
+        return false;
+    }
+
+    /** Deducts gold that was already checked against {@link #getCoin()}. */
+    private void deductCoin(int amount) {
+        if (team != null) team.spend(amount);
+        else coin -= amount;
+    }
+
+    public void increaseStock() {
+        if (game == null) return;
+        // 0.4: shared stock refills +1 per second up to 30; "The re-stock speed
+        // is increased over time as well as with each team elimination".
+        int cap = Settings.getInt("stock.cap");
+        int perSecond = Settings.getInt("stock.refill_per_second");
+        // tickCounter advances 4 times per second (see Game.tickGame).
+        int speedupEverySeconds = Math.max(1, Settings.getInt("stock.refill_speedup_every_seconds"));
+        int eliminationBonus = Settings.getInt("stock.refill_elimination_bonus");
+        int maxPerTick = Settings.getInt("stock.refill_max_per_tick");
+        int amount = perSecond
+                + (game.getTickCounter() / (speedupEverySeconds * 4))
+                + game.getEliminations() * eliminationBonus;
+        amount = Math.min(amount, maxPerTick);
+        if (stock < cap) stock += amount;
+        if (stock > cap) stock = cap;
+        if (summonMobInventory != null && !summonMobInventory.getInventory().getViewers().isEmpty())
+            summonMobInventory.loadInventory();
+    }
+
+    public void freeze() {
+        player.setInvulnerable(true);
+        List<PotionEffect> effects = List.of(
+                new PotionEffect(PotionEffectType.SLOWNESS, PotionEffect.INFINITE_DURATION, 255, false, false, false),
+                new PotionEffect(PotionEffectType.BLINDNESS, PotionEffect.INFINITE_DURATION, 1, false, false, false),
+                new PotionEffect(PotionEffectType.JUMP_BOOST, PotionEffect.INFINITE_DURATION, 255, false, false, false)
+        );
+        player.addPotionEffects(effects);
+        player.setGameMode(GameMode.ADVENTURE);
+    }
+
+    public void unfreeze() {
+        player.setInvulnerable(false);
+        player.removePotionEffect(PotionEffectType.SLOWNESS);
+        player.removePotionEffect(PotionEffectType.BLINDNESS);
+        player.removePotionEffect(PotionEffectType.JUMP_BOOST);
+        if (player.getPreviousGameMode() != null)
+            player.setGameMode(player.getPreviousGameMode());
+    }
+
+    public int getIncome() {
+        return team != null ? team.getIncome() : income;
+    }
+
+    public int getStock() {
+        return stock;
+    }
+
+    public boolean isInGame() {
+        return inGame;
+    }
+
+    public boolean isPreparing() {
+        return preparing;
+    }
+
+    /**
+     * Moves the player into the pre-match preparation lobby. The Game owns
+     * teleporting and item creation so every participant follows one path.
+     */
+    public void enterPreparation(Game game) {
+        this.preparing = true;
+        this.inGame = false;
+        this.inLobby = false;
+        this.track = null;
+        this.team = null;
+        this.game = game;
+        clearBossBar();
+        player.closeInventory();
+        player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(true);
+        player.setFlying(false);
+        player.setInvulnerable(true);
+        player.setFoodLevel(20);
+        player.setSaturation(20F);
+        player.setHealth(20);
+        player.setFireTicks(0);
+        player.getInventory().clear();
+    }
+
+    /** Leaves the preparation lobby, either back to the queue location or on disconnect. */
+    public void exitPreparation(boolean restoreLocation) {
+        if (!preparing) return;
+        preparing = false;
+        game = null;
+        track = null;
+        team = null;
+        clearBossBar();
+        if (player.isOnline()) {
+            player.sendActionBar(Component.empty());
+            player.closeInventory();
+            player.getInventory().clear();
+            player.setAllowFlight(false);
+            player.setFlying(false);
+            player.setInvulnerable(false);
+            if (restoreLocation && locationBeforeGame != null) {
+                player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+            }
+        }
+    }
+
+    public int getCoin() {
+        return team != null ? team.getCoin() : coin;
+    }
+
+    /** Shared pool of this player's current team, or null outside a game. */
+    public TeamState getTeamState() {
+        return team;
+    }
+
+    public boolean isInEditor() {
+        return inEditor;
+    }
+
+    public void setInEditor(boolean inEditor) {
+        this.inEditor = inEditor;
+    }
+
+    public ArenaEditor getActiveArenaEditor() {
+        return activeArenaEditor;
+    }
+
+    public void setActiveArenaEditor(ArenaEditor arenaEditor) {
+        activeArenaEditor = arenaEditor;
+    }
+
+    public static Map<UUID, TWPlayer> debugGetTWPlayerMap() {
+        return TWPlayerMap;
+    }
+
+    public Location getLocationBeforeGame() {
+        return locationBeforeGame;
+    }
+
+    public void setLocationBeforeGame(Location locationBeforeGame) {
+        this.locationBeforeGame = locationBeforeGame;
+    }
+
+    public void setInLobby(boolean inLobby) {
+        this.inLobby = inLobby;
+    }
+
+    public boolean isInLobby() {
+        return inLobby;
+    }
+
+    public Game getGame() {
+        return game;
+    }
+
+    public BossBar getBossBar() {
+        return bossBar;
+    }
+
+    // ------------------------------------------------------------------
+    // Player skill state (managed by SkillManager)
+    // ------------------------------------------------------------------
+
+    public SkillType getSkillType() {
+        return skillType;
+    }
+
+    public void setSkillType(SkillType skillType) {
+        this.skillType = skillType;
+    }
+
+    public int getSkillReadyTick() {
+        return skillReadyTick;
+    }
+
+    public void setSkillReadyTick(int skillReadyTick) {
+        this.skillReadyTick = skillReadyTick;
+    }
+
+    /** Called on game start/end/leave; a new game always starts with the skill ready. */
+    public void resetSkillCooldown() {
+        this.skillReadyTick = 0;
+    }
+}

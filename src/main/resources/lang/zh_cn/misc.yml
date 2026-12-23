@@ -1,0 +1,28 @@
+# 监听器、告示牌、塔、怪物与其他信息。
+
+# --- 告示牌（SignManager） ---
+misc.sign.status_disabled: "&c已禁用"
+misc.sign.status_full: "&c已满"
+misc.sign.protected: "该告示牌受 TowerWars 保护！"
+misc.sign.arena_missing: "场地 \"{0}\" 不存在。"
+misc.sign.no_permission: "没有权限！如果你认为这是误判，请联系管理员授予你 towerwars.usesign 权限！"
+misc.sign.arena_full: "场地已满！"
+misc.sign.arena_disabled: "该场地已禁用！"
+
+# --- 调试棒（DebugStickListener） ---
+misc.debug.no_entity_hit: "未命中任何实体，正在检查方块。"
+misc.debug.entity_belongs: "实体属于塔：{0}"
+misc.debug.tesla_extra: "特斯拉塔附加调试信息：{0}"
+misc.debug.entity_not_tower: "&c该实体不属于任何塔。"
+misc.debug.block_belongs: "方块属于塔：{0}"
+misc.debug.block_not_tower: "该方块未被塔占用。"
+
+# --- 大厅物品（LobbyItemClickListener） ---
+misc.lobby.stats_disabled: "统计数据追踪已禁用。"
+
+# --- 塔 ---
+misc.tower.upgrade_available: "&a✜ &f可升级 &a✜"
+
+# --- 怪物 ---
+misc.mob.kill_bonus: "&6+{0} 金币 &7(&b+{1} 收入&7)"
+misc.mob.kill_bonus_no_income: "&6+{0} 金币"

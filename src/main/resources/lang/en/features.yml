@@ -1,0 +1,14 @@
+# Auto-summon, player death/respawn and other newer features.
+# (Keys are added by the feature modules.)
+
+features:
+  auto_summon:
+    enabled: "&aAuto-summon enabled for &6{0}&a."
+    disabled: "&cAuto-summon disabled for &6{0}&c."
+    not_unlocked: "&c{0} is not unlocked yet! Reach &6{1}&c income to unlock it."
+    evolution_off: "&eAuto-summon for &6{0}&e was turned off because it evolved into &6{1}&e."
+    evolution_already: "&e{0} has already evolved into &6{1}&e; auto-summon is not available for it."
+    cannot_afford: "&cAuto-summon paused: not enough gold or stock for &6{0}&c."
+    feature_disabled: "&cAuto-summon is disabled on this server."
+  death:
+    respawn: "&aYou have respawned at your lane. Your items were kept."

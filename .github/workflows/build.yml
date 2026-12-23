@@ -1,0 +1,77 @@
+name: Build
+
+# CI for TowerWarsReborn.
+#
+# Why not `gradle test`?
+#   The build applies paperweight.userdev (paperDevBundle 1.21.4), which rewrites
+#   the test runtime classpath into the mojang namespace. Gradle's test worker
+#   then fails to load the very test classes it just compiled
+#   (ClassNotFoundException), so `gradle test` is unusable on this project.
+#   The unit tests are pure Java (no Bukkit types), so we compile them with
+#   Gradle (compileTestJava) and execute them with the JUnit Platform Console
+#   Standalone against the plain class output directories instead. The same
+#   workaround is documented in build.gradle and implemented locally by
+#   09_服务器重建与运行/scripts/run-plugin-tests.ps1.
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile, test, package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Caches ~/.gradle (including the paperweight dev bundle) between runs.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      # Compiles main + test sources. This also downloads the paperweight dev
+      # bundle, which is the slow part of the job (a few minutes on a cold cache).
+      - name: Compile main and test sources
+        run: ./gradlew --no-daemon --console=plain compileJava compileTestJava
+
+      # Run the pure-Java tests outside Gradle's remapped test runtime.
+      # See the "Why not gradle test?" comment at the top of this file.
+      - name: Run unit tests (JUnit Platform Console)
+        run: |
+          set -euo pipefail
+          JUNIT_JAR="$RUNNER_TEMP/junit-platform-console-standalone-1.11.3.jar"
+          curl -fsSL -o "$JUNIT_JAR" \
+            "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.3/junit-platform-console-standalone-1.11.3.jar"
+          java -jar "$JUNIT_JAR" execute \
+            --class-path "build/classes/java/main:build/classes/java/test" \
+            --scan-class-path \
+            --include-classname '.*Test' \
+            --fail-if-no-tests \
+            --details=summary \
+            --disable-ansi-colors
+
+      # Keep producing the plugin jar; `-x test` skips only the broken gradle test task.
+      - name: Build plugin jar
+        run: ./gradlew --no-daemon --console=plain build -x test
+
+      - name: Upload plugin jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: TowerWarsReborn-jar
+          path: build/libs/*.jar
+          if-no-files-found: error

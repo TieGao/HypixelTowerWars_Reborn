@@ -1,0 +1,220 @@
+# 怪物与塔的显示名称（mobConfig.yml / towerConfig.yml 中名称的翻译）。
+# 缺少某个键时会回退到配置文件里的名称，所以自定义配置仍可正常工作。
+
+# ---- 怪物（29 种） ----
+mob.SILVERFISH.name: "蠹虫"
+mob.CHICKEN.name: "鸡"
+mob.SHEEP.name: "羊"
+mob.CAVE_SPIDER.name: "洞穴蜘蛛"
+mob.ZOMBIE.name: "僵尸"
+mob.WOLF.name: "狼"
+mob.BLACK_SPIDER.name: "黑蜘蛛"
+mob.LEATHER_ZOMBIE.name: "皮甲僵尸"
+mob.RABBIT.name: "兔子"
+mob.PRIEST.name: "牧师"
+mob.ZOMBIE_PIGMAN.name: "僵尸猪人"
+mob.WILD_CAT.name: "野猫"
+mob.CREEPER.name: "苦力怕"
+mob.ENDERMITE.name: "末影螨"
+mob.PIGGY_BANK.name: "存钱猪"
+mob.RAINBOW_SHEEP.name: "彩虹羊"
+mob.SQUID.name: "鱿鱼"
+mob.GOLD_ZOMBIE.name: "金僵尸"
+mob.MAD_COW.name: "疯牛"
+mob.SPIDER_JOCKEY.name: "蜘蛛骑手"
+mob.DIAMOND_ZOMBIE.name: "钻石僵尸"
+mob.WILD_HORSE.name: "野马"
+mob.HIGH_PRIEST.name: "大牧师"
+mob.WITHER_SKELETON.name: "凋灵骷髅"
+mob.RUNNING_IRON_GOLEM.name: "奔跑铁傀儡"
+mob.CHARGED_CREEPER.name: "充能苦力怕"
+mob.GHAST.name: "恶魂"
+mob.DEATH_RIDER.name: "死亡骑士"
+mob.MINI_ZOMBIE.name: "小僵尸"
+
+# ---- 怪物特殊技能描述（每行一条；没有条目的怪物不显示技能栏） ----
+# 数值按 effects.yml 默认值书写；调整 effects.yml 后请同步修改这里。
+mob.ZOMBIE.skill:
+  - "被击杀时分裂成 3 只小僵尸"
+mob.WOLF.skill:
+  - "33% 几率闪避范围伤害"
+mob.BLACK_SPIDER.skill:
+  - "蛛网使 5 格内的防御塔"
+  - "停止攻击 2 秒"
+mob.LEATHER_ZOMBIE.skill:
+  - "替 5 格内的其他怪物"
+  - "承受 25% 的伤害"
+mob.RABBIT.skill:
+  - "50% 几率闪避范围伤害"
+mob.PRIEST.skill:
+  - "每 3 秒治疗 5 格内的其他怪物"
+  - "每次恢复其最大生命的 20%"
+mob.WILD_CAT.skill:
+  - "100% 几率闪避范围伤害"
+mob.CREEPER.skill:
+  - "被击杀时爆炸，使 5 格内的"
+  - "防御塔眩晕 2 秒"
+mob.GHAST.skill:
+  - "到达终点后传送回起点，继续前进"
+  - "每次到达终点仍会扣除对手 1 条生命"
+  - "为 5 格内的其他怪物承担伤害与负面效果"
+  - "被击杀时不提供击杀奖励"
+  - "免疫疲劳效果"
+mob.ENDERMITE.skill:
+  - "受到攻击时向前传送 5 格"
+mob.SQUID.skill:
+  - "使 5 格内的防御塔致盲 5 秒"
+  - "被致盲的防御塔每次攻击"
+  - "有 33% 几率落空"
+mob.GOLD_ZOMBIE.skill:
+  - "替 5 格内的其他怪物"
+  - "承受 60% 的伤害"
+mob.SPIDER_JOCKEY.skill:
+  - "蛛网使 5 格内的防御塔"
+  - "停止攻击 2 秒"
+mob.DIAMOND_ZOMBIE.skill:
+  - "替 5 格内的其他怪物"
+  - "承受 80% 的伤害"
+mob.WILD_HORSE.skill:
+  - "受到的减速效果降低 50%"
+mob.HIGH_PRIEST.skill:
+  - "每 3 秒治疗 5 格内的其他怪物"
+  - "每次恢复其最大生命的 40%"
+mob.CHARGED_CREEPER.skill:
+  - "被击杀时爆炸，使 8 格内的"
+  - "防御塔眩晕 2 秒"
+mob.DEATH_RIDER.skill:
+  - "到达终点后传送回起点，继续前进"
+  - "每次到达终点：对手失去 2 条生命"
+  - "你获得 1 条生命"
+  - "被击杀时不提供击杀奖励"
+  - "免疫减速、传送与疲劳效果"
+  - "每次召唤永久提升 3% 基础生命"
+  - "与 0.1 速度（最多计算 300 次）"
+
+# ---- 防御塔（8 种） ----
+tower.ARCHER.name: "弓箭手"
+tower.SLIME.name: "史莱姆"
+tower.MAGMA.name: "岩浆"
+tower.WITCH.name: "女巫"
+tower.ENDERMAN.name: "末影人"
+tower.VILLAGER.name: "村民"
+tower.GUARDIAN.name: "守卫者"
+tower.TESLA.name: "特斯拉"
+
+# ---- 声望形态名称 ----
+tower.ARCHER.prestige.1.name: "弓箭手 IV - 狙击手"
+tower.ARCHER.prestige.2.name: "弓箭手 IV - 机枪"
+tower.SLIME.prestige.1.name: "史莱姆 IV - 粘性塔"
+tower.SLIME.prestige.2.name: "史莱姆 IV - 巨型史莱姆"
+tower.MAGMA.prestige.1.name: "岩浆 IV - 地狱塔"
+tower.MAGMA.prestige.2.name: "岩浆 IV - 火山"
+tower.GUARDIAN.prestige.1.name: "守卫者 IV - 精神控制"
+tower.GUARDIAN.prestige.2.name: "守卫者 IV - 疲劳"
+tower.TESLA.prestige.1.name: "特斯拉 IV - 光束"
+tower.TESLA.prestige.2.name: "特斯拉 IV - 闪电"
+
+# ---- 塔的特殊效果描述（每行一条） ----
+tower.ARCHER.prestiges.1.special:
+  - "远程"
+  - "优先攻击生命值高于 50% 的怪物"
+  - "并对其造成双倍伤害"
+tower.ARCHER.prestiges.2.special:
+  - "极快的攻击速度"
+
+tower.SLIME.levels.1.special:
+  - "溅射伤害"
+  - "使怪物减速 4 秒"
+tower.SLIME.levels.2.special:
+  - "溅射伤害"
+  - "使怪物减速 4 秒"
+tower.SLIME.levels.3.special:
+  - "溅射伤害"
+  - "使怪物减速 4 秒"
+tower.SLIME.prestiges.1.special:
+  - "极小的溅射范围"
+  - "使怪物减速 4 秒"
+  - "非常强力的减速"
+tower.SLIME.prestiges.2.special:
+  - "使怪物减速 4 秒"
+  - "更大的溅射范围与减速效果"
+
+tower.MAGMA.levels.1.special:
+  - "溅射伤害"
+tower.MAGMA.levels.2.special:
+  - "溅射伤害"
+tower.MAGMA.levels.3.special:
+  - "溅射伤害"
+tower.MAGMA.prestiges.1.special:
+  - "使怪物燃烧 5 秒"
+  - "燃烧的怪物每秒损失 0.5% 生命值"
+tower.MAGMA.prestiges.2.special:
+  - "有较低几率眩晕怪物"
+  - "被眩晕的怪物无法移动或行动"
+
+tower.WITCH.levels.1.special:
+  - "对怪物施加 10 秒虚弱"
+  - "虚弱使怪物防御降低 40%"
+tower.WITCH.levels.2.special:
+  - "对怪物施加 10 秒虚弱"
+  - "虚弱使怪物防御降低 80%"
+  - "优先攻击未受虚弱影响的怪物"
+
+tower.ENDERMAN.levels.1.special:
+  - "传送 1 只怪物后退"
+  - "装填时间较长"
+tower.ENDERMAN.levels.2.special:
+  - "传送 1 只怪物后退"
+  - "造成怪物当前生命值 10% 的伤害"
+  - "装填时间较长"
+
+tower.VILLAGER.levels.1.special:
+  - "防止附近塔"
+  - "受到负面效果影响"
+tower.VILLAGER.levels.2.special:
+  - "防止附近塔"
+  - "受到负面效果影响"
+  - "附近塔攻速 +10%"
+
+tower.GUARDIAN.levels.1.special:
+  - "穿透多个怪物"
+  - "沿直线发射致命激光"
+tower.GUARDIAN.levels.2.special:
+  - "穿透多个怪物"
+  - "沿直线发射致命激光"
+tower.GUARDIAN.levels.3.special:
+  - "穿透多个怪物"
+  - "沿直线发射致命激光"
+tower.GUARDIAN.prestiges.1.special:
+  - "30% 几率使附近的"
+  - "一只怪物后退 3 秒"
+tower.GUARDIAN.prestiges.2.special:
+  - "禁用附近一只怪物的"
+  - "特殊能力 5 秒"
+
+tower.TESLA.levels.1.special:
+  - "锁定离出口最远的怪物"
+  - "直到它离开射程"
+  - "每次攻击同一目标伤害提升"
+  - "最高可达 200%。"
+tower.TESLA.levels.2.special:
+  - "锁定离出口最远的怪物"
+  - "直到它离开射程"
+  - "每次攻击同一目标伤害提升"
+  - "最高可达 200%。"
+tower.TESLA.levels.3.special:
+  - "锁定离出口最远的怪物"
+  - "直到它离开射程"
+  - "每次攻击同一目标伤害提升"
+  - "最高可达 200%。"
+tower.TESLA.prestiges.1.special:
+  - "锁定离出口最远的怪物"
+  - "直到它离开射程"
+  - "每次攻击同一目标伤害提升"
+  - "没有上限。"
+  - "并施加缓慢效果。"
+tower.TESLA.prestiges.2.special:
+  - "锁定离出口最远的怪物"
+  - "直到它离开射程"
+  - "每次攻击的伤害提升会"
+  - "在目标之间保留，最高可达 300%。"

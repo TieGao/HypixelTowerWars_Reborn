@@ -1,0 +1,13 @@
+# 自动召唤、玩家死亡/重生等新功能的文案。
+
+features:
+  auto_summon:
+    enabled: "&a已为 &6{0}&a 开启自动召唤。"
+    disabled: "&c已为 &6{0}&c 关闭自动召唤。"
+    not_unlocked: "&c{0} 尚未解锁！需要达到 &6{1}&c 收入才能解锁。"
+    evolution_off: "&e{0} 已进化为 &6{1}&e，自动召唤已自动关闭。"
+    evolution_already: "&e{0} 已进化为 &6{1}&e，无法为它开启自动召唤。"
+    cannot_afford: "&c自动召唤已暂停：金币或库存不足，无法召唤 &6{0}&c。"
+    feature_disabled: "&c本服务器已禁用自动召唤功能。"
+  death:
+    respawn: "&a你已在己方车道重生，物品已保留。"

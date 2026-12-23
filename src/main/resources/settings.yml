@@ -1,0 +1,156 @@
+# ============================================================================
+#  TowerWarsReborn — gameplay settings
+# ============================================================================
+#  Every value here is read live by the plugin. Edit this file, then run
+#  `/towerwars config reload` in game/console (or restart the server).
+#
+#  You can also change a value from the command line:
+#      /towerwars config list
+#      /towerwars config get game.income_period_seconds
+#      /towerwars config set game.income_period_seconds 10
+#  `config set` rewrites only the affected line, so comments are preserved.
+#
+#  Values marked "Original" match Hypixel TowerWars (0.4). Change freely.
+# ============================================================================
+
+game:
+  # Seconds between passive income payments. Original: 10. Replica was 6.
+  income_period_seconds: 10
+  # Starting lives per lane. Original 0.4+: 30. Replica was 20.
+  lives: 30
+  # Hard limit on match length, in seconds (3600 = 60 minutes).
+  max_game_seconds: 3600
+  # Seconds at the start of a match during which monsters cannot be summoned.
+  # Original: 20. Set to 0 to disable the protection window.
+  summon_protection_seconds: 20
+  # Starting resources for every player.
+  starting_gold: 75
+  starting_income: 5
+  starting_stock: 30
+  # Delay before the first passive income payment, in seconds.
+  first_income_delay_seconds: 5
+  # Pre-match preparation phase after the queue countdown, in seconds.
+  # During this window match timers and income stay frozen, players can pick
+  # their team by right-clicking the matching coloured wool and choose a
+  # skill. The official match (and summon protection) starts after it ends.
+  preparation_seconds: 30
+  # Seconds a mid-match disconnect keeps the player's lane/team slot, gold,
+  # towers and items in memory so an accidental disconnect can reconnect and
+  # resume the same match. If the player does not return in time the old
+  # disconnect-forfeit applies (solo/last member loses the lane; a team
+  # member is removed). Set to 0 to disable the grace (immediate forfeit).
+  reconnect_grace_seconds: 300
+  # Maximum number of towers a single lane can hold.
+  max_towers_per_lane: 60
+
+stock:
+  # Shared stock pool cap.
+  cap: 30
+  # Base stock gained per second.
+  refill_per_second: 1
+  # Every N seconds the refill gets +1 (matches the old tickCounter / 1200).
+  refill_speedup_every_seconds: 300
+  # Extra stock per second for each eliminated lane.
+  refill_elimination_bonus: 1
+  # Upper bound of stock gained in a single refill tick.
+  refill_max_per_tick: 5
+
+power_creep:
+  # Seconds between automatic power-creep steps. Original: 150.
+  interval_seconds: 150
+  # Health multiplier added per step (0.125 = +12.5%).
+  multiplier: 0.125
+
+rewards:
+  # Share of the monster's cost paid as gold when it is killed.
+  kill_gold_percent: 0.20
+  # Share of the monster's cost added to income when it is killed.
+  kill_income_percent: 0.02
+
+queue:
+  # Minimum players needed to start a lobby countdown.
+  # Set to 1 if you want to play/test alone.
+  min_players: 2
+  # Lobby gathering countdown length in seconds (time to join the queue/team
+  # before the separate 30-second in-arena preparation phase starts).
+  countdown_seconds: 30
+  # Whether /towerwars forcestart still requires min_players.
+  # false (default): an operator can force-start with any number of players >= 1.
+  force_start_requires_min_players: false
+
+economy:
+  # Refund ratio when a tower is sold outside the full-price window.
+  sell_refund_ratio: 0.5
+  # Full-price sell window (original: full price within 10s, twice per game).
+  sell_full_price_enabled: true
+  sell_full_price_window_seconds: 10
+  sell_full_price_uses_per_game: 2
+
+summon:
+  # Right-click a monster to toggle auto-summoning it once per interval.
+  auto_summon_enabled: true
+  auto_summon_interval_seconds: 1
+  # Original: auto-summon switches itself off when the monster evolves.
+  auto_summon_disable_on_evolution: true
+
+language:
+  # Fallback language when the player's client locale has no translation.
+  # Available locales are the folders under plugins/TowerWarsReborn/lang/.
+  default: en
+  # true: pick the language from the player's Minecraft client locale
+  # (e.g. zh_cn -> lang/zh_cn, en_us -> lang/en). false: always use `default`.
+  auto_detect: true
+
+teams:
+  # Enable the 2-player team mode (/towerwars join <arena> team).
+  # false: team mode is rejected; /towerwars join <arena> only starts solo games.
+  enabled: true
+  # Players per team/lane. Original: 2 (6 teams x 2 players). Values below 2
+  # are treated as 2.
+  team_size: 2
+  # Mode used when /towerwars join <arena> omits [solo|team]. solo | team
+  # (unknown values fall back to solo; team is ignored while `enabled` is false).
+  default_mode: solo
+  # Minimum players before a team lobby countdown starts. Team games also
+  # always need an even number of players so everyone has a partner.
+  min_players: 2
+  # Shared team resources: each TEAM starts with this much gold and income.
+  # Original 0.4: solo 75 gold, teams 50 gold (one shared pool per team; before
+  # 0.4 teams started with 100 and paid double prices, so 50 is the team pool).
+  # Set starting_gold to 100 if you want 50 per player instead.
+  starting_gold: 50
+  starting_income: 5
+  # Personal monster stock for each team member (stock is NOT shared).
+  starting_stock: 30
+
+# ----------------------------------------------------------------------------
+#  Map events (REPLICA-ONLY EXTENSION — not part of original TowerWars)
+# ----------------------------------------------------------------------------
+#  Optional periodic hazard. When enabled, every `interval_seconds` a falling
+#  block hits a random tower pad (or a random path point when the lane has no
+#  towers yet) of a random alive lane. The lane's players get a warning
+#  `warning_seconds` before impact. On impact, towers within `radius` are
+#  stunned for `tower_stun_seconds` (Villager-protected towers are immune),
+#  and monsters within `radius` take `monster_damage_percent` of their max
+#  health and are stunned for `monster_stun_seconds`.
+#
+#  Disabled by default. `/towerwars mapevent <arena> [fall]` (permission
+#  towerwars.config, works from the console too) triggers one immediately for
+#  testing even while automatic events are disabled.
+# ----------------------------------------------------------------------------
+map_events:
+  enabled: false
+  # Seconds after the game starts before the first automatic event.
+  first_delay_seconds: 45
+  # Seconds between automatic events.
+  interval_seconds: 90
+  # Seconds between the warning and the impact.
+  warning_seconds: 3
+  # Block radius of the impact (towers and monsters within this 3D distance).
+  radius: 3.0
+  # Towers inside the radius cannot fire for this many seconds.
+  tower_stun_seconds: 5
+  # Monsters inside the radius lose this fraction of their max health (0 = none).
+  monster_damage_percent: 0.10
+  # Monsters inside the radius are stunned for this many seconds (0 = none).
+  monster_stun_seconds: 2

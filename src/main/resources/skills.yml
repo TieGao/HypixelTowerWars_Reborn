@@ -1,0 +1,84 @@
+# ============================================================================
+#  TowerWarsReborn — player skills (original TowerWars 0.4)
+# ============================================================================
+#  Each player picks exactly one skill per game. Values marked "Original" come
+#  from the archived TowerWars data (02_数值表/技能与机制数值.md). Values marked
+#  "Replica default" were not documented in the archive and are tunable here.
+#
+#  Edit this file, then run `/towerwars config reload` (or restart the server).
+#  `/towerwars config` only edits settings.yml; this file is edited directly.
+# ============================================================================
+
+# Skill used by players who have not selected one yet, and when a saved
+# selection is invalid. Accepted values: fireball, freeze, nuke,
+# cosmic_anomaly, overcharge. Original: player choice (Fireball is the
+# replica's safe fallback).
+default_skill: fireball
+
+fireball:
+  enabled: true
+  # Original: 60 seconds.
+  cooldown_seconds: 60
+  # Latest available source (NamuWiki Towerwars, r15-r38 revisions): Fireball
+  # deals 100,000 damage to monsters hit by the explosion. Damage is flat (not
+  # % of max health) and is still absorbed by a nearby Ghast's shield.
+  damage: 100000
+  # Archive gives no radius; replica default: 4-block radius around the explosion.
+  radius: 4.0
+  # Replica default: launch velocity multiplier of the player's look vector.
+  speed: 1.2
+
+freeze:
+  enabled: true
+  # Original: 60 seconds.
+  cooldown_seconds: 60
+  # Original: 5 seconds. Freezes every living monster in the caster's lane.
+  # Frozen monsters cannot move or act but can still be attacked by towers.
+  duration_seconds: 5
+
+nuke:
+  enabled: true
+  # Original: 100 seconds.
+  cooldown_seconds: 100
+  # Original: 50% of maximum health. This fraction applies to normal monsters.
+  max_health_percent: 0.5
+  # Latest available source (NamuWiki Towerwars, r15-r38): Nuke deals 50% max
+  # HP to all monsters EXCEPT bosses -> Ghast and Death Rider are immune.
+  # (Older 0.4 patch wording says "all monsters"; set ghast_immune: false and
+  # death_rider_multiplier: 0.5 to use that older reading.)
+  ghast_immune: true
+  # Death Rider: fraction of MAX HEALTH taken from Nuke. 0.0 = immune (latest
+  # NamuWiki reading: bosses are excluded). Set 0.5 for the older "Death Rider
+  # takes 50% max health" reading, 0.25 for "half of Nuke's normal damage".
+  death_rider_multiplier: 0.0
+
+cosmic_anomaly:
+  enabled: true
+  # Original: 60 seconds.
+  cooldown_seconds: 60
+  # Original: 3x3 portal. The effective footprint is
+  # (2 * floor(size / 2) + 1) blocks wide (size 3 = 3x3).
+  size: 3
+  # Original: at most 5 monsters swallowed by one portal.
+  max_swallow: 5
+  # Latest available source (NamuWiki Towerwars, r15-r38): monsters entering
+  # the portal are killed EXCEPT bosses -> Ghast and Death Rider are immune.
+  # Set false to let bosses be swallowed too (older replica behaviour).
+  boss_immune: true
+  # Archive gives no portal lifetime. Replica default: 10 seconds.
+  portal_duration_seconds: 10
+  # Whether each swallowed monster pays its normal kill gold/income (the
+  # "Cosmic Anomaly trick" described in the guides). Original behaviour is
+  # not documented; true is the replica default.
+  reward_on_swallow: true
+
+overcharge:
+  enabled: true
+  # Original: 45 seconds.
+  cooldown_seconds: 45
+  # Original: selected tower's damage and attack speed are doubled. Values
+  # below 1.0 are clamped to 1.0. Re-casting on an already overcharged tower
+  # refreshes its duration; the multiplier never stacks.
+  multiplier: 2.0
+  # Original: 15 seconds.
+  duration_seconds: 15

@@ -1,0 +1,13 @@
+# Shared words reused across several messages.
+common.gold: "gold"
+common.health: "Health"
+common.speed: "Speed"
+common.income: "Income"
+common.cost: "Cost"
+common.stock: "Stock"
+common.summoned: "Summoned"
+common.infinite: "Infinite"
+common.no_permission: "&cNo permission."
+common.player_only: "&cOnly players can use this command."
+common.error: "&cAn error occurred."
+common.reload_done: "&aConfiguration reloaded."

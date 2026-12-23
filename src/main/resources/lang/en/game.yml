@@ -1,0 +1,122 @@
+# In-game messages: game start/end, lives, income, queue, sidebar, player.
+
+# Opening summon-protection window (game.summon_protection_seconds).
+# {0} = whole seconds left before monsters may be summoned.
+game.summon_protection: "&cYou cannot summon monsters yet ({0}s left)."
+
+# Lobby gathering countdown (queue.countdown_seconds).
+# {0} = countdown length / seconds left.
+queue.countdown_started: "&eGathering started. The preparation lobby opens in {0} seconds."
+queue.countdown_message: "&eThe preparation lobby opens in {0} seconds."
+
+# --- Game start / end -------------------------------------------------------
+game.started: "Game started"
+# {0} = coloured lane name (see sidebar.color.*), e.g. RED / ORANGE.
+game.lane_lost: "{0}&c has lost!"
+game.lost: "&cYou lost"
+game.won: "&6You won!"
+game.left_forfeit: "You left the game and therefore forfeited the battle."
+game.server_error: "&cServer error occurred, try another arena."
+
+# --- Queue ------------------------------------------------------------------
+queue.arena_unavailable: "This arena is unavailable."
+queue.already_in_queue: "You are already in a queue!"
+queue.not_in_queue: "You are not in a queue!"
+queue.force_start_not_enough: "Not enough players to force start!"
+queue.left: "You left the queue."
+# {0} = player display name, {1} = current players, {2} = max players.
+queue.player_left: "{0}&f left the queue ({1}/{2})"
+# {0} = current players, {1} = max players.
+queue.joined: "You joined the queue ({0}/{1})"
+# {0} = player display name, {1} = current players, {2} = max players.
+queue.player_joined: "{0}&f joined the queue ({1}/{2})"
+queue.countdown_canceled: "Game start countdown canceled."
+# Lobby boss bar: {0} = current players, {1} = max players.
+queue.bossbar.players: "&fPlayers: {0}/{1}"
+# {0} = seconds left.
+queue.bossbar.starting: "&e   Prep opens in: {0}"
+queue.item.leave.name: "&cLeave"
+queue.item.leave.lore:
+  - "Right click -> leave"
+queue.item.stats.name: "&eStats"
+queue.item.stats.lore:
+  - "Right click -> show stats"
+queue.item.skill.name: "&bChoose Skill"
+queue.item.skill.lore:
+  - "Right click -> choose your skill for this game"
+  - "Can be changed until preparation ends"
+
+# --- Preparation phase (game.preparation_seconds) ---------------------------
+prep.started: "&6Preparation phase started! &e{0}s to pick a team and a skill. &7Right-click coloured wool to choose a team; use /towerwars skill or the enchanted book to choose a skill."
+prep.countdown: "&ePreparation ends in {0} seconds."
+prep.actionbar: "&6Preparation: &f{0}s &8| &eTeam: {1}"
+prep.team_none: "&7not selected"
+prep.team_selected: "&aYou joined team {0}&a ({1}/{2})."
+prep.team_full: "&cTeam {0}&c is full (capacity {1})."
+prep.auto_assigned: "&eYou were auto-assigned to team {0}&e."
+prep.left: "&eYou left the preparation lobby."
+
+# --- Track / lane -----------------------------------------------------------
+# {0} = coloured lane name, {1} = monster name.
+track.lost_two: "&cYou lost 2❤ to {0}&7 ({1}&7)"
+# {0} = coloured lane name.
+track.gave_one: "&aYou gave 1&c❤&a to {0}"
+# {0} = coloured lane name, {1} = monster name.
+track.stole_one: "&aYou stole 1&c❤&a from {0}&7 ({1}&7)"
+track.dead: "You are dead."
+track.power_creep: "&4Monsters are getting stronger"
+
+# --- Sidebar ----------------------------------------------------------------
+sidebar.title: "&eTOWERWARS"
+# {0} = coloured number.
+sidebar.gold: "&6Gold: {0}"
+sidebar.income: "&6Income: {0}"
+sidebar.next_income: "&6Next income: {0}"
+sidebar.timer: "&fTimer: {0}"
+# {0} = coloured colour name, {1} = lives left.
+sidebar.track_line: "{0}&f: {1}"
+sidebar.you: "&7 (YOU)"
+sidebar.color.black: "BLACK"
+sidebar.color.dark_blue: "DARK_BLUE"
+sidebar.color.dark_green: "DARK_GREEN"
+sidebar.color.dark_aqua: "DARK_AQUA"
+sidebar.color.dark_red: "DARK_RED"
+sidebar.color.dark_purple: "DARK_PURPLE"
+sidebar.color.gold: "GOLD"
+sidebar.color.gray: "GRAY"
+sidebar.color.dark_gray: "DARK_GRAY"
+sidebar.color.blue: "BLUE"
+sidebar.color.green: "GREEN"
+sidebar.color.aqua: "AQUA"
+sidebar.color.red: "RED"
+sidebar.color.light_purple: "LIGHT_PURPLE"
+sidebar.color.yellow: "YELLOW"
+sidebar.color.white: "WHITE"
+sidebar.color.orange: "ORANGE"
+sidebar.color.unknown: "?"
+
+# --- Player -----------------------------------------------------------------
+player.item.place_tower: "Place tower"
+player.item.summon_mob: "Summon mob"
+player.item.upgrade_tower: "Upgrade tower"
+player.max_towers: "&cYou have already placed the maximum amount of towers!"
+# {0} = tower name, {1} = cost in gold, {2} = towers placed / max.
+player.tower_placed: "&aYou placed the following tower: {0}&a for {1}&a gold {2}"
+# {0} = gold amount, e.g. +5.
+player.income_received: "&eYou got {0}&e gold from passive income!"
+player.not_enough_gold: "&cNot enough gold!"
+
+# --- Spectator mode ---------------------------------------------------------
+# Eliminated while the match continues: the player watches in spectator mode
+# until the match ends, they run /towerwars leave, or they disconnect.
+spectator.entered: "&cYou have been eliminated! &7You are now spectating this match. Use &f/towerwars leave&7 to return to the lobby."
+spectator.left: "&eYou left spectator mode."
+spectator.match_over: "&eThe match has ended. You are no longer spectating."
+
+# --- Mid-match reconnect grace (game.reconnect_grace_seconds) ---------------
+# {0} = player display name, {1} = grace seconds.
+reconnect.track_held: "&e{0} &edisconnected. Their lane/team is kept for &f{1} seconds&e for a reconnect; after that they forfeit."
+# {0} = seconds of grace that were still left when the player rejoined.
+reconnect.restored: "&aWelcome back! You reconnected in time and are back in the match. &7(Grace had {0}s left.)"
+# {0} = player display name.
+reconnect.teammate_returned: "&a{0} reconnected and is back in the match."

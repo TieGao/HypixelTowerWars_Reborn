@@ -1,0 +1,82 @@
+# Party (free team formation) messages: /towerwars party <subcommand>.
+# {0}, {1}, ... are replaced by the arguments of Lang.c / Lang.list.
+
+party.usage:
+  - "&eParty commands:"
+  - "&e/towerwars party invite <player> &7- invite a player to your party"
+  - "&e/towerwars party accept &7- accept the latest party invite"
+  - "&e/towerwars party leave &7- leave your current party"
+  - "&e/towerwars party kick <player> &7- kick a member (leader only)"
+  - "&e/towerwars party list &7- show the party members"
+  - "&e/towerwars party disband &7- disband the party (leader only)"
+  - "&e/towerwars party join <arena> &7- join the team queue together (leader only)"
+party.unknown_subcommand: "&cUnknown party subcommand: {0}"
+party.generic_error: "&cSomething went wrong. Please try again."
+party.not_now: "&cYou can't manage your party right now (you are in a game or lobby)."
+
+# /towerwars party invite <player>
+party.invite.usage: "&cUsage: /towerwars party invite <player>"
+party.invite.self: "&cYou can't invite yourself."
+party.invite.target_offline: "&c{0} is not online."
+party.invite.not_leader: "&cOnly the party leader can invite players."
+party.invite.target_in_party: "&c{0} is already in a party."
+party.invite.full: "&cYour party is full ({0}/{1})."
+party.invite.sent: "&aInvited {0}. They have {1} seconds to accept with /towerwars party accept."
+party.invite.received: "&e{0} invited you to their party! Type &a/towerwars party accept&e within {1} seconds."
+
+# /towerwars party accept
+party.accept.usage: "&cUsage: /towerwars party accept"
+party.accept.already_in_party: "&cYou are already in a party."
+party.accept.no_invite: "&cYou have no pending party invite."
+party.accept.expired: "&cYour party invite has expired."
+party.accept.party_gone: "&cThat party no longer exists."
+party.accept.party_full: "&cThat party is already full."
+party.accept.joined: "&aYou joined {0}'s party."
+party.accept.member_joined: "&a{0} joined the party."
+
+# /towerwars party leave
+party.leave.usage: "&cUsage: /towerwars party leave"
+party.leave.not_in_party: "&cYou are not in a party."
+party.leave.left: "&eYou left the party."
+party.leave.member_left: "&e{0} left the party."
+party.leave.new_leader: "&e{0} is now the party leader."
+party.disbanded_single: "&eThe party was disbanded because only one member remains."
+
+# /towerwars party kick <player>
+party.kick.usage: "&cUsage: /towerwars party kick <player>"
+party.kick.not_in_party: "&cYou are not in a party."
+party.kick.not_leader: "&cOnly the party leader can kick members."
+party.kick.self: "&cYou can't kick yourself. Use /towerwars party leave instead."
+party.kick.target_not_found: "&c{0} is not in your party."
+party.kick.kicked: "&e{0} was kicked from the party."
+party.kick.kicked_target: "&cYou were kicked from the party by {0}."
+
+# /towerwars party list
+party.list.usage: "&cUsage: /towerwars party list"
+party.list.not_in_party: "&cYou are not in a party."
+party.list.header: "&eParty members ({0}/{1}):"
+party.list.leader: "&6- {0} &7(Leader)"
+party.list.member: "&f- {0}"
+
+# /towerwars party disband
+party.disband.usage: "&cUsage: /towerwars party disband"
+party.disband.not_in_party: "&cYou are not in a party."
+party.disband.not_leader: "&cOnly the party leader can disband the party."
+party.disband.done: "&eYou disbanded the party."
+party.disband.notice: "&eThe party was disbanded by the leader."
+
+# /towerwars party join <arena>
+party.join.usage: "&cUsage: /towerwars party join <arena>"
+party.join.not_in_party: "&cYou are not in a party. Use /towerwars party invite <player> to start one."
+party.join.not_leader: "&cOnly the party leader can join a game with the party."
+party.join.team_disabled: "&cTeam mode is disabled on this server."
+party.join.arena_not_found: "&cThat arena doesn't exist."
+party.join.arena_disabled: "&cThat arena is disabled."
+party.join.arena_occupied: "&cThat arena is occupied."
+party.join.arena_other_mode: "&cThis arena already has a queue in another mode ({0})."
+party.join.too_few: "&cYour party is too small: a team needs {0} players, but you only have {1}."
+party.join.too_many: "&cYour party has {0} players, more than the {1} players a team can hold."
+party.join.member_offline: "&c{0} is offline. Every party member must be online to join."
+party.join.member_busy: "&c{0} is in a game, lobby or editor. Everyone must be free to join."
+party.join.no_space: "&cThe queue for this arena doesn't have room for your whole party ({0} slots left)."
+party.join.started: "&aYour party is joining {0} as a team of {1}."

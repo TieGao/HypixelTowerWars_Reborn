@@ -1,0 +1,27 @@
+# Team mode messages: queue pairing, start/elimination, team boss bar.
+# Mode names (teams.mode_solo / teams.mode_team) are shown in queue output.
+
+teams.disabled: "&cTeam mode is disabled on this server."
+teams.join_usage: "&cInvalid arguments. Use /towerwars join <arena> [solo|team]"
+# {0} = mode name the player typed.
+teams.invalid_mode: "&cUnknown mode: {0}. Use solo or team."
+teams.mode_solo: "Solo"
+teams.mode_team: "Team"
+# {0} = mode name of the existing queue in this arena.
+teams.arena_other_mode: "&cThis arena already has a queue in another mode ({0})."
+teams.waiting_for_partner: "&eWaiting for another player to pair with you..."
+teams.countdown_canceled_odd: "&ePlayer count is odd — the countdown was canceled. Waiting for players to pair up."
+teams.force_start_needs_pair: "&cTeam mode needs an even number of players (at least 2) to force start!"
+# {0} = minimum players for a team game.
+teams.force_start_not_enough: "&cNot enough players for a team game (need at least {0})."
+# {0} = teammate display name.
+teams.mate_left: "&cYour teammate {0}&c left the game! You continue alone."
+teams.you_left_team: "&eYou left your team. Your teammate continues the game."
+teams.won: "&6Your team won!"
+teams.lost: "&cYour team lost"
+teams.team_eliminated: "&cYour team has been eliminated!"
+teams.started: "&aTeam mode: gold, income, towers and lane lives are shared with your teammate. Monster stock is personal."
+# Lobby boss bar for team mode: {0} = paired teams, {1} = max teams.
+teams.bossbar.teams: "&f  Teams: {0}/{1}"
+# Boss bar mode prefix: {0} = mode name (teams.mode_team).
+teams.bossbar.mode: "&7[{0}] "

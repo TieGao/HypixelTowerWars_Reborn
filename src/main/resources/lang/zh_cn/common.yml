@@ -1,0 +1,13 @@
+# 多语言通用词条（zh_cn）
+common.gold: "金币"
+common.health: "生命值"
+common.speed: "速度"
+common.income: "收入"
+common.cost: "花费"
+common.stock: "库存"
+common.summoned: "已召唤"
+common.infinite: "无限"
+common.no_permission: "&c没有权限。"
+common.player_only: "&c只有玩家才能使用此命令。"
+common.error: "&c发生了一个错误。"
+common.reload_done: "&a配置已重新加载。"

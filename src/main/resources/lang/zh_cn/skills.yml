@@ -1,0 +1,57 @@
+# 玩家技能：选择菜单、技能物品、施放反馈与冷却提示。
+# 文案中的数字由代码从 skills.yml 读取后填入。
+
+skill.menu.title: "&6选择技能"
+skill.menu.cooldown: "&7冷却：&e{0} 秒"
+skill.menu.selected: "&a✔ 当前已选"
+skill.menu.click_select: "&e点击选择"
+skill.menu.disabled: "&c本服已禁用"
+
+skill.fireball.name: "&c火球"
+skill.fireball.description: "发射一颗恶魂火球，爆炸会伤害落点附近的怪物。"
+skill.freeze.name: "&b冰冻"
+skill.freeze.description: "冻结自己车道上的全部怪物一段时间；被冻结的怪物仍可被防御塔攻击。"
+skill.nuke.name: "&4核弹"
+skill.nuke.description: "对自己车道上的全部怪物造成其最大生命一定比例的伤害。"
+skill.cosmic_anomaly.name: "&5宇宙异常"
+skill.cosmic_anomaly.description: "在自己车道生成 3×3 传送门，吞掉踩入的怪物，并向其他所有车道发送满血复制体。"
+skill.overcharge.name: "&6超载"
+skill.overcharge.description: "选择一座防御塔，在一段时间内使其伤害与攻速翻倍。"
+
+skill.item.name: "&6技能：{0}"
+skill.item.lore:
+  - "{0}"
+  - "&7冷却：&e{1} 秒"
+  - "&e右键施放"
+skill.item.lore_ready: "&a已就绪"
+skill.item.lore_cooldown: "&c冷却中：&e{0} 秒"
+
+skill.selected: "&a已选择技能：{0}&a。"
+skill.current: "&e当前技能：{0}&e。"
+skill.locked_in_game: "&c开局后技能已锁定，不能再更换。"
+skill.unknown: "&c未知技能：{0}"
+skill.usage: "&e用法：/towerwars skill [fireball|freeze|nuke|cosmic_anomaly|overcharge]"
+skill.no_permission: "&c你没有权限。"
+skill.disabled: "&c本服已禁用技能 {0}。"
+
+skill.not_in_game: "&c只能在对局中使用技能。"
+skill.dead: "&c死亡状态下不能使用技能。"
+skill.cooldown: "&c{0} 冷却中（还剩 {1} 秒）。"
+skill.no_target: "&c没有有效目标。"
+skill.no_targets: "&c你的车道上没有怪物。"
+
+skill.fireball.hit: "&a火球命中了 {0} 只怪物。"
+skill.fireball.miss: "&e火球没有命中任何怪物。"
+skill.freeze.cast: "&b已冻结你车道上的 {0} 只怪物，持续 {1} 秒。"
+skill.nuke.cast: "&4核弹伤害了你车道上的 {0} 只怪物。"
+
+skill.cosmic_anomaly.portal_created: "&d宇宙异常传送门已生成，持续 {0} 秒。"
+skill.cosmic_anomaly.invalid_location: "&c请把传送门放在自己车道内的地面上。"
+skill.cosmic_anomaly.swallowed: "&d传送门共吞掉了 {0} 只怪物。"
+skill.cosmic_anomaly.copied: "&d已向其他车道发送复制体：{0} 只。"
+skill.cosmic_anomaly.expired_empty: "&e传送门已消失，没有吞到任何怪物。请放在怪物将要经过的车道地面上。"
+
+skill.overcharge.applied: "&6超载已作用于 {0}&6：伤害与攻速 x{1}，持续 {2} 秒。"
+skill.overcharge.refreshed: "&6已刷新 {0}&6 的超载，持续 {1} 秒。"
+skill.overcharge.ended: "&e{0}&e 的超载已结束。"
+skill.overcharge.invalid_target: "&c这座塔不能超载。"

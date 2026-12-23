@@ -1,0 +1,126 @@
+# 物品栏菜单：召唤怪物、放置塔、升级塔、统计。
+#
+# 占位符 {0}、{1}… 由插件填入；数值在原代码里带独立颜色时，插件传入的是已着色的
+# 组件，所以这里保留裸 {n} 占位符即可。
+
+# --- 升级塔菜单 -------------------------------------------------------------
+inv.upgrade.title: "&8升级塔"
+inv.upgrade.show_range: "&f显示范围"
+# “显示范围”物品的两行说明。
+inv.upgrade.show_range_lore:
+  - "&a显示塔的攻击范围"
+  - "&a持续 3 秒粒子效果！"
+inv.upgrade.stats: "&f统计"
+inv.upgrade.shots: "&e射击次数: {0}"
+inv.upgrade.damage_dealt: "&e造成伤害: {0}"
+inv.upgrade.kills: "&e击杀数: {0}"
+# {0} = 塔类型名，{1} = 罗马数字（I/II/III/IV）。
+inv.upgrade.level_title: "&f{0} - {1}"
+# {0} = 金币花费。
+inv.upgrade.upgrade_cost: "&e升级花费 {0} 金币"
+# {0} = 当前数值，{1} = 升级后的数值。
+inv.upgrade.upgrade_damage: "&b伤害: {0}&a >>> {1}"
+inv.upgrade.upgrade_reload: "&b装填: {0}&a >>> {1}"
+inv.upgrade.upgrade_dps: "&bDPS: {0}&a >>> {1}"
+inv.upgrade.upgrade_range: "&b范围: {0}&a >>> {1}"
+inv.upgrade.upgrade_splash: "&b溅射: {0}&a >>> {1}"
+inv.upgrade.max_level: "&c已满级"
+# 已满级时显示的当前属性。
+inv.upgrade.stat_damage: "&b伤害: {0}"
+inv.upgrade.stat_reload: "&b装填: {0}"
+inv.upgrade.stat_dps: "&bDPS: {0}"
+inv.upgrade.stat_range: "&b范围: {0}"
+inv.upgrade.stat_splash: "&b溅射: {0}"
+# “特殊效果”标题；其后的内容来自 towerConfig.yml。
+inv.upgrade.special: "&d特殊效果: "
+inv.upgrade.sell: "&f出售"
+# {0} = 当前实际可退回的金币（全额窗口内为全额，否则为花费 × economy.sell_refund_ratio）。
+inv.upgrade.sell_lore: "&a出售可获得 {0} 金币！"
+# 仍处于全额退款窗口内时显示。
+inv.upgrade.sell_full_price_active: "&a仍在全额退款窗口内！"
+# {0} = 本局剩余的全额退款次数。
+inv.upgrade.sell_full_price_remaining: "&a本局剩余全额退款次数：{0}"
+# 塔已超过全额退款窗口时显示。
+inv.upgrade.sell_window_expired: "&e全额退款窗口已过期。"
+# 本局全额退款次数已用完时显示。
+inv.upgrade.sell_no_uses_left: "&e本局已无全额退款次数。"
+inv.upgrade.replace: "&f替换这座塔！"
+inv.upgrade.replace_lore: "&a卖掉它来购买新的塔！"
+# 两个专精（prestige）物品的说明。
+inv.upgrade.prestige_only_one:
+  - "&e每座塔只能选择"
+  - "&e一种专精！"
+# {0} = towerConfig.yml 里的专精名称。
+inv.upgrade.prestige_name: "&f{0}"
+inv.upgrade.not_enough_gold: "&c金币不足！"
+
+# --- 放置塔菜单 -------------------------------------------------------------
+inv.place.title: "&8放置塔"
+# {0} = towerConfig.yml 里的塔名，{1} = 罗马数字。
+inv.place.level_name: "&e{0} {1}"
+# {0} = towerConfig.yml 里的专精名称。
+inv.place.prestige_name: "&e{0}"
+# {0} = towerConfig.yml 里的属性数值。
+inv.place.damage: "&b伤害: {0}"
+inv.place.reload: "&b装填: {0}"
+inv.place.range: "&b范围: {0}"
+inv.place.splash: "&b溅射: {0}"
+# {0} = 金币花费。
+inv.place.cost: "&e花费: {0}"
+# “特殊效果”标题；其后的内容来自 towerConfig.yml。
+inv.place.special: "&d特殊效果: "
+# 塔快捷物品说明末尾追加的提示行（在放置塔菜单里右键塔条目即可获得）。
+inv.place.shortcut_hint: "&7右键可快速放置这座塔"
+# 在放置塔菜单里右键塔条目后的聊天反馈。
+inv.place.shortcut_added: "&a已将塔快捷物品加入背包。"
+inv.place.shortcut_inventory_full: "&c背包已满！"
+# 塔快捷物品无法对准目标方块使用时的聊天反馈。
+inv.place.shortcut_invalid: "&c请对准自己车道上的空地！"
+
+# --- 召唤怪物菜单 -----------------------------------------------------------
+inv.summon.title: "&8召唤怪物"
+# {0} = 怪物名称，{1} = 进化星级（来自 mobConfig.yml / MobState）。
+inv.summon.mob_name: "&b{0}{1}"
+# {0} = 当前数值（颜色由插件传入）。
+inv.summon.cost: "&6花费: {0}"
+inv.summon.health: "&6生命值: {0}"
+inv.summon.speed: "&6速度: {0}"
+inv.summon.income: "&6收入: {0}"
+# 仅当该怪物有特殊技能（names.yml 中存在 mob.<MOB_TYPE>.skill 列表）时显示。
+inv.summon.skill: "&d特殊技能: "
+inv.summon.max_evolution: "&e已达到最高进化！"
+# {0} = 下一次进化所需的收入。
+inv.summon.next_evolution: "&e达到 {0} 收入即可进化！"
+# {0} = 剩余库存或 inv.summon.infinite。
+inv.summon.stock: "&e库存: {0}"
+inv.summon.infinite: "&6无限"
+# {0} = 该怪物已召唤的次数。
+inv.summon.summoned: "&e已召唤: {0}"
+inv.summon.bonus_header: "&e召唤加成:"
+# 每个怪物说明末尾的自动释放状态。
+inv.summon.auto_on: "&a自动释放：已开启（右键关闭）"
+inv.summon.auto_off: "&7自动释放：未开启"
+inv.summon.auto_hint: "&7右键此怪物：每秒自动释放 1 只（再次右键关闭）。"
+inv.summon.not_enough_gold: "&c金币不足！"
+inv.summon.bonus.health: "&6额外生命 +{0}"
+inv.summon.bonus.speed: "&6额外速度 +{0}"
+inv.summon.bonus.income: "&6额外收入 +{0}"
+inv.summon.bonus.healing: "&6额外治疗：{0}%"
+inv.summon.bonus.slow: "&6额外减速：{0}%"
+inv.summon.bonus.blind: "&6额外致盲：{0}%"
+inv.summon.bonus.tp: "&6额外传送距离：{0}%"
+inv.summon.bonus.stun: "&6额外眩晕范围：{0}%"
+inv.summon.bonus.none: "&6暂无加成。"
+
+# --- 统计菜单 ---------------------------------------------------------------
+inv.stats.title: "&8统计"
+inv.stats.games_won: "&a胜场数"
+inv.stats.games_lost: "&c败场数"
+inv.stats.mob_kills: "&2击杀怪物数"
+inv.stats.towers_placed: "&9放置塔数"
+inv.stats.gold_spent: "&6金币花费"
+inv.stats.mobs_sent: "&5派出怪物数"
+# {0} = 玩家自己的数值。
+inv.stats.you: "&f你: {0}"
+# {0} = 名次，{1} = 玩家名，{2} = 数值。
+inv.stats.leaderboard_entry: "&7{0}. {1} ({2})"

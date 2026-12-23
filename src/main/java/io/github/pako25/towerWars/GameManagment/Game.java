@@ -1,0 +1,730 @@
+package io.github.pako25.towerWars.GameManagment;
+
+import io.github.pako25.towerWars.Arena.MobType;
+import io.github.pako25.towerWars.Arena.Track;
+import io.github.pako25.towerWars.Audio.GameSounds;
+import io.github.pako25.towerWars.Audio.SoundCue;
+import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.Main;
+import io.github.pako25.towerWars.Player.Sidebar;
+import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.team.PartyManager;
+import io.github.pako25.towerWars.team.TeamMode;
+import io.github.pako25.towerWars.team.TeamRules;
+import io.github.pako25.towerWars.team.TeamSelectionRules;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class Game {
+    private final List<Track> trackList = new ArrayList<>();
+    private final JavaPlugin plugin;
+    private final String arenaName;
+    /** Solo or team; solo is the legacy one-player-per-track mode. */
+    private final TeamMode mode;
+    /** Players per track/team: 1 in solo, teams.team_size (validated) in team mode. */
+    private final int teamSize;
+    private Material towerPlaceMaterial;
+
+    private BukkitTask gameTicker;
+
+    private final int incomeTimeout = Math.max(1, Settings.getInt("game.income_period_seconds"));
+    private final int maxTime = Math.max(1, Settings.getInt("game.max_game_seconds"));
+    private int incomeTimer = Math.max(0, Settings.getInt("game.first_income_delay_seconds"));
+    private int gameTimer = maxTime;
+    private int tickCounter = 1;
+    /** Number of lanes eliminated so far; speeds up the shared stock refill. */
+    private int eliminations = 0;
+    private boolean cleanedUp = false;
+    /** True when the game is being torn down by plugin disable, not by a normal result. */
+    private boolean cancelled = false;
+    /** True once the match is being finished or torn down; no new spectators are accepted. */
+    private boolean matchEnding = false;
+    /**
+     * Players whose lane was eliminated while the match continued. They stay
+     * in vanilla spectator mode and are released back to the lobby when this
+     * game ends, when they run /towerwars leave, or when they disconnect.
+     */
+    private final List<TWPlayer> spectators = new ArrayList<>();
+    /** True during the pre-match preparation phase (select team + skill). */
+    private boolean preparing = false;
+    private final List<TWPlayer> preparingPlayers = new ArrayList<>();
+    private final Map<UUID, Integer> selectedTeams = new HashMap<>();
+    private GamePreparationLobby preparationLobby;
+    private int preparationLanes;
+    private int preparationTicksLeft;
+    private int lastPreparationSecond = -1;
+
+    public Game(List<TWPlayer> twPlayers, String arenaName) {
+        this(twPlayers, arenaName, TeamMode.SOLO, 1);
+    }
+
+    /**
+     * Mode-aware constructor used by {@link GameManager} with the values from
+     * the {@link GameQueue} that started this game. When
+     * {@code game.preparation_seconds} is positive, players first enter a
+     * 30-second preparation lobby where they pick a team on coloured wool and
+     * choose their skill. Tracks and the official match clock start only after
+     * preparation ends.
+     */
+    public Game(List<TWPlayer> twPlayers, String arenaName, TeamMode mode, int teamSize) {
+        this.plugin = JavaPlugin.getPlugin(Main.class);
+        this.arenaName = arenaName;
+        this.mode = mode == null ? TeamMode.SOLO : mode;
+        this.teamSize = TeamRules.teamSize(this.mode, teamSize);
+        startGame(twPlayers);
+    }
+
+    public void startGame(List<TWPlayer> twPlayers) {
+        try {
+            int preparationSeconds = Math.max(0, Settings.getInt("game.preparation_seconds"));
+            if (preparationSeconds > 0 && twPlayers != null && !twPlayers.isEmpty()) {
+                startPreparation(twPlayers, preparationSeconds);
+            } else {
+                List<TWPlayer> ordered = PartyManager.getInstance().orderForTeams(twPlayers, this.mode, this.teamSize);
+                initialiseTracks(TeamRules.partition(ordered, mode, teamSize));
+            }
+            gameTicker = (new BukkitRunnable() {
+                @Override
+                public void run() {
+                    tickGame();
+                }
+            }).runTaskTimer(plugin, 0L, 5L);
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().severe(e.getMessage());
+            plugin.getLogger().info("The game can not proceed!");
+            // Rethrow so GameManager can release the queue and tell the players
+            // (otherwise the arena would be marked as occupied by a game that
+            // never started). Team mode can fail here e.g. on an odd player
+            // count that slipped past the queue checks.
+            throw e;
+        }
+    }
+
+    private void tickGame() {
+        if (preparing) {
+            tickPreparation();
+            return;
+        }
+        tickCounter++;
+
+        if (tickCounter % 4 == 0) { //vsako sekundo
+            gameTimer--;
+            incomeTimer--;
+        }
+        if (incomeTimer == 0) { //doda income
+            incomeTimer = incomeTimeout;
+            for (Track track : new ArrayList<>(trackList)) {
+                track.giveIncome();
+            }
+        }
+        // 1 second = 4 game ticks (tickGame runs every 5 server ticks and
+        // increments tickCounter once per run).
+        int powerCreepIntervalTicks = Math.max(1, Settings.getInt("power_creep.interval_seconds")) * 4;
+        if (tickCounter % powerCreepIntervalTicks == 0) {
+            for (Track track : new ArrayList<>(trackList)) {
+                track.powerCreep();
+            }
+        }
+
+        // Copy: tickTrack() can eliminate a lane (trackDied removes it from
+        // trackList) or end the game (cleanup clears the list), and the
+        // forEach iterator would throw ConcurrentModificationException.
+        for (Track track : new ArrayList<>(trackList)) {
+            track.tickTrack();
+        }
+
+        if (tickCounter >= maxTime * 4) {
+            staleMate();
+        }
+    }
+
+    /** Loads and validates the parts of an arena config needed before tracks exist. */
+    private void loadTowerPlaceMaterial(FileConfiguration config) {
+        String towerPlaceMaterialRaw = config.getString("towerPlaceMaterial");
+        if (towerPlaceMaterialRaw != null) {
+            towerPlaceMaterial = Material.matchMaterial(towerPlaceMaterialRaw, false);
+        }
+        if (towerPlaceMaterial == null) {
+            throw new IllegalArgumentException("Tower place material field has an invalid value!");
+        }
+    }
+
+    private World requireArenaWorld(FileConfiguration config) {
+        String worldName = config.getString("worldName");
+        if (worldName == null) throw new IllegalArgumentException("Missing worldName field in " + arenaName + ".yml");
+        // The arena's world is normally loaded at plugin startup by ArenaWorlds,
+        // but a player can still join before that succeeded (missing folder, bad
+        // worldName). Failing here with a readable message beats building
+        // Locations on a null world and NPE-ing mid-game.
+        World arenaWorld = plugin.getServer().getWorld(worldName);
+        if (arenaWorld == null) {
+            throw new IllegalArgumentException("Arena '" + arenaName + "' needs world '" + worldName
+                    + "', which is not loaded. Put that world folder next to the server jar"
+                    + " (it must contain level.dat) and restart.");
+        }
+        return arenaWorld;
+    }
+
+    private List<Location> loadTrackSpawns(FileConfiguration config, World arenaWorld) {
+        List<Location> trackSpawns = new ArrayList<>();
+        List<?> spawnsRaw = config.getList("trackSpawns");
+        if (spawnsRaw == null)
+            throw new IllegalArgumentException("Missing 'trackSpawns' section in " + arenaName + ".yml");
+
+        for (Object spawnObj : spawnsRaw) {
+            if (!(spawnObj instanceof List<?> coords) || coords.size() != 3) {
+                throw new IllegalArgumentException("Invalid trackSpawn entry, skipping: " + spawnObj);
+            }
+            trackSpawns.add(new Location(arenaWorld, (int) coords.get(0), (int) coords.get(1), (int) coords.get(2)));
+        }
+
+        if (trackSpawns.size() > GameManager.getInstance().getAllColors().size()) {
+            throw new IllegalArgumentException("You can't have more than " + GameManager.getInstance().getAllColors().size() + " track spawns!");
+        }
+        return trackSpawns;
+    }
+
+    // ------------------------------------------------------------------
+    // Preparation phase (coloured-wool team selection + skill choice)
+    // ------------------------------------------------------------------
+
+    private void startPreparation(List<TWPlayer> twPlayers, int seconds) {
+        FileConfiguration config = CustomConfig.getFileConfiguration(arenaName);
+        loadTowerPlaceMaterial(config);
+        World arenaWorld = requireArenaWorld(config);
+        List<Location> spawns = loadTrackSpawns(config, arenaWorld);
+        if (spawns.isEmpty()) {
+            throw new IllegalArgumentException("Arena '" + arenaName + "' has no track spawns for preparation.");
+        }
+        this.preparationLanes = spawns.size();
+        if (twPlayers.size() > preparationLanes * teamSize) {
+            throw new IllegalArgumentException("Too many players for preparation: " + twPlayers.size()
+                    + " > " + preparationLanes + " x " + teamSize);
+        }
+        // Normally closeTrack/gameEnd clean everything, but an error or a jar
+        // from an older session may have left battle entities in the world.
+        // Sweep the arena footprint before building/entering the new lobby.
+        // Skip the sweep when another live game shares this world.
+        if (!anotherGameUsesWorld(arenaWorld)) {
+            int removed = ArenaBattlefieldCleaner.cleanupArena(plugin, arenaWorld, spawns, arenaName);
+            plugin.getLogger().info("Preparation battlefield sweep for '" + arenaName
+                    + "' removed " + removed + " stale battle entities.");
+        }
+
+        int arenaIndex = GameManager.getInstance().getAllArenas().indexOf(arenaName);
+        this.preparationLobby = new GamePreparationLobby(plugin, arenaWorld, arenaName, arenaIndex);
+        this.preparationLobby.ensureBuilt();
+
+        preparing = true;
+        preparingPlayers.clear();
+        selectedTeams.clear();
+        for (TWPlayer twPlayer : twPlayers) {
+            if (twPlayer != null && twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
+                preparingPlayers.add(twPlayer);
+            }
+        }
+        if (preparingPlayers.isEmpty()) {
+            throw new IllegalArgumentException("No online players entered preparation for " + arenaName);
+        }
+
+        preparationTicksLeft = seconds * 4;
+        lastPreparationSecond = seconds;
+        for (TWPlayer twPlayer : preparingPlayers) {
+            twPlayer.enterPreparation(this);
+            twPlayer.getPlayer().teleport(preparationLobby.getSpawnLocation());
+            GameQueue.givePreparationSkillItem(twPlayer);
+        }
+        for (TWPlayer twPlayer : preparingPlayers) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.started", seconds));
+            sendPreparationActionBar(twPlayer);
+        }
+    }
+
+    private void tickPreparation() {
+        if (!preparing) return;
+        if (preparingPlayers.isEmpty()) {
+            cleanup();
+            return;
+        }
+        preparationTicksLeft--;
+        int secondsLeft = Math.max(0, (preparationTicksLeft + 3) / 4);
+        if (secondsLeft == lastPreparationSecond) return;
+        lastPreparationSecond = secondsLeft;
+
+        if (secondsLeft <= 0) {
+            finishPreparation();
+            return;
+        }
+        boolean announce = secondsLeft == 10 || (secondsLeft >= 1 && secondsLeft <= 5);
+        for (TWPlayer twPlayer : new ArrayList<>(preparingPlayers)) {
+            if (twPlayer.getPlayer() == null || !twPlayer.getPlayer().isOnline()) continue;
+            sendPreparationActionBar(twPlayer);
+            if (announce) {
+                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.countdown", secondsLeft));
+            }
+        }
+    }
+
+    private void sendPreparationActionBar(TWPlayer twPlayer) {
+        if (twPlayer == null || twPlayer.getPlayer() == null) return;
+        int secondsLeft = Math.max(0, (preparationTicksLeft + 3) / 4);
+        Integer lane = selectedTeams.get(twPlayer.getPlayer().getUniqueId());
+        Component team = lane == null
+                ? Lang.c(twPlayer.getPlayer(), "prep.team_none")
+                : teamLabel(twPlayer, lane);
+        twPlayer.getPlayer().sendActionBar(Lang.c(twPlayer.getPlayer(), "prep.actionbar", secondsLeft, team));
+    }
+
+    private Component teamLabel(TWPlayer twPlayer, int lane) {
+        List<NamedTextColor> colors = GameManager.getInstance().getAllColors();
+        if (lane < 0 || lane >= colors.size()) return Component.text(String.valueOf(lane));
+        NamedTextColor color = colors.get(lane);
+        return Component.text(Sidebar.colorName(twPlayer.getPlayer(), color), color);
+    }
+
+    /** @return zero-based lane of the clicked wool selector, or -1 */
+    public int getPreparationTeamAt(org.bukkit.block.Block block) {
+        return preparing && preparationLobby != null ? preparationLobby.teamAt(block) : -1;
+    }
+
+    public boolean isPreparing() {
+        return preparing;
+    }
+
+    /**
+     * Right-click handler for a coloured wool block. In team mode the whole
+     * party is moved together whenever it fits, so a party does not get split
+     * merely because its second member clicked a moment later.
+     */
+    public boolean selectTeam(TWPlayer twPlayer, int lane) {
+        if (!preparing || twPlayer == null || lane < 0 || lane >= preparationLanes) return false;
+        if (!preparingPlayers.contains(twPlayer)) return false;
+
+        List<TWPlayer> affected = new ArrayList<>();
+        if (mode == TeamMode.TEAM) {
+            for (UUID memberId : PartyManager.getInstance().getPartyMembers(twPlayer.getPlayer().getUniqueId())) {
+                TWPlayer member = findPreparingPlayer(memberId);
+                if (member != null) affected.add(member);
+            }
+        }
+        if (!affected.contains(twPlayer)) affected.add(twPlayer);
+
+        int occupiedByOthers = 0;
+        for (TWPlayer other : preparingPlayers) {
+            if (!affected.contains(other) && Integer.valueOf(lane).equals(selectedTeams.get(other.getPlayer().getUniqueId()))) {
+                occupiedByOthers++;
+            }
+        }
+        if (occupiedByOthers + affected.size() > teamSize) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.team_full",
+                    teamLabel(twPlayer, lane), teamSize));
+            return false;
+        }
+
+        int total = occupiedByOthers + affected.size();
+        for (TWPlayer member : affected) {
+            selectedTeams.put(member.getPlayer().getUniqueId(), lane);
+            member.getPlayer().sendMessage(Lang.c(member.getPlayer(), "prep.team_selected",
+                    teamLabel(member, lane), total, teamSize));
+            sendPreparationActionBar(member);
+        }
+        return true;
+    }
+
+    private TWPlayer findPreparingPlayer(UUID uuid) {
+        for (TWPlayer candidate : preparingPlayers) {
+            if (candidate.getPlayer() != null && candidate.getPlayer().getUniqueId().equals(uuid)) return candidate;
+        }
+        return null;
+    }
+
+    private boolean anotherGameUsesWorld(World world) {
+        for (Game other : GameManager.getInstance().getGames()) {
+            if (other == this) continue;
+            for (Track track : other.getTrackList()) {
+                if (world.equals(track.getTrackSpawn().getWorld())) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Called by GameManager when a participant leaves or disconnects during preparation. */
+    public void removePreparingPlayer(TWPlayer twPlayer, boolean restoreLocation) {
+        if (!preparing || twPlayer == null) return;
+        preparingPlayers.remove(twPlayer);
+        selectedTeams.remove(twPlayer.getPlayer().getUniqueId());
+        twPlayer.exitPreparation(restoreLocation);
+        if (preparingPlayers.isEmpty()) {
+            cleanup();
+            return;
+        }
+        for (TWPlayer remaining : preparingPlayers) sendPreparationActionBar(remaining);
+    }
+
+    private void finishPreparation() {
+        if (!preparing) return;
+        preparing = false;
+        List<TWPlayer> participants = new ArrayList<>();
+        for (TWPlayer twPlayer : preparingPlayers) {
+            if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) participants.add(twPlayer);
+            else if (twPlayer.getPlayer() != null) selectedTeams.remove(twPlayer.getPlayer().getUniqueId());
+        }
+        if (participants.isEmpty()) {
+            preparingPlayers.clear();
+            selectedTeams.clear();
+            cleanup();
+            return;
+        }
+
+        Map<UUID, Integer> explicitlyChosen = new HashMap<>(selectedTeams);
+        List<List<TWPlayer>> teams;
+        try {
+            teams = TeamSelectionRules.finalizeAssignments(preparationLanes, teamSize, participants,
+                    p -> selectedTeams.get(p.getPlayer().getUniqueId()),
+                    p -> {
+                        List<TWPlayer> partyMembers = new ArrayList<>();
+                        for (UUID uuid : PartyManager.getInstance().getPartyMembers(p.getPlayer().getUniqueId())) {
+                            for (TWPlayer candidate : participants) {
+                                if (candidate.getPlayer().getUniqueId().equals(uuid)) {
+                                    partyMembers.add(candidate);
+                                    break;
+                                }
+                            }
+                        }
+                        return partyMembers;
+                    });
+        } catch (RuntimeException ex) {
+            plugin.getLogger().severe("Could not assign teams after preparation: " + ex.getMessage());
+            for (TWPlayer twPlayer : participants) {
+                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
+                twPlayer.exitPreparation(true);
+            }
+            preparingPlayers.clear();
+            selectedTeams.clear();
+            cleanup();
+            return;
+        }
+
+        for (int lane = 0; lane < teams.size(); lane++) {
+            for (TWPlayer twPlayer : teams.get(lane)) {
+                if (!explicitlyChosen.containsKey(twPlayer.getPlayer().getUniqueId())) {
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.auto_assigned",
+                            teamLabel(twPlayer, lane)));
+                }
+                if (twPlayer.getPlayer().isOnline()) twPlayer.getPlayer().sendActionBar(Component.empty());
+            }
+        }
+
+        try {
+            initialiseTracks(teams);
+        } catch (RuntimeException ex) {
+            plugin.getLogger().severe("Could not start match after preparation: " + ex);
+            for (TWPlayer twPlayer : participants) {
+                if (twPlayer.isPreparing()) {
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
+                    twPlayer.exitPreparation(true);
+                }
+            }
+            cleanup();
+            return;
+        }
+        preparingPlayers.clear();
+        selectedTeams.clear();
+        preparationLobby = null;
+    }
+
+    private void initialiseTracks(List<List<TWPlayer>> teams) throws IllegalArgumentException {
+        FileConfiguration config = CustomConfig.getFileConfiguration(arenaName);
+        loadTowerPlaceMaterial(config);
+        World arenaWorld = requireArenaWorld(config);
+        List<Location> trackSpawns = loadTrackSpawns(config, arenaWorld);
+        if (teams.size() > trackSpawns.size()) {
+            throw new IllegalArgumentException("You can't have more teams/players than track spawns! ("
+                    + teams.size() + " > " + trackSpawns.size() + ")");
+        }
+
+        List<NamedTextColor> colors = GameManager.getInstance().getAllColors();
+        // The loop index doubles as the lane index: it is the position of this
+        // lane's spawn inside the arena's trackSpawns list, which is exactly the
+        // order trackBoundsPerLane is written in. Empty lanes simply get no Track.
+        for (int laneIndex = 0; laneIndex < teams.size(); laneIndex++) {
+            List<TWPlayer> team = teams.get(laneIndex);
+            if (team == null || team.isEmpty()) continue;
+            Track track = new Track(trackSpawns.get(laneIndex), plugin, team, this, arenaName,
+                    colors.get(laneIndex), laneIndex);
+            trackList.add(track);
+        }
+        trackList.forEach(Track::gameStart);
+    }
+
+    public void sendMonstersFrom(UUID trackUUID, MobType mobType, TWPlayer summoner) {
+        for (Track track : trackList) {
+            if (!track.getUUID().equals(trackUUID) && track.isAlive()) {
+                track.summonMob(mobType, summoner);
+            }
+        }
+    }
+
+    public void giveLiveToOthers(UUID trackUUID, NamedTextColor fromColor, MobType causeType) {
+        for (Track track : trackList) {
+            if (track.getUUID().equals(trackUUID) && track.isAlive()) {
+                track.gainLive(fromColor, causeType);
+            }
+            //track.gainLive(); //ODSTRANI
+        }
+        trackList.forEach(Track::updateSidebar);
+    }
+
+    public void trackDied(Track deadTrack) {
+        NamedTextColor deadColor = deadTrack.getColor();
+        eliminations++;
+        // One thunder cue to the whole match; individual win/loss cues are
+        // played per player from TWPlayer.gameEnd().
+        if (!cancelled) GameSounds.playToGame(this, SoundCue.LANE_ELIMINATED);
+
+        Iterator<Track> iterator = trackList.iterator();
+        while (iterator.hasNext()) {
+            Track track = iterator.next();
+            if (track.equals(deadTrack)) {
+                iterator.remove();
+            } else {
+                // Every member of every surviving team is told (in their own locale).
+                for (TWPlayer member : track.getMembers()) {
+                    if (!member.isOnline()) continue;
+                    Player player = member.getPlayer();
+                    player.sendMessage(Lang.c(player, "game.lane_lost",
+                            Component.text(Sidebar.colorName(player, deadColor), deadColor)));
+                }
+            }
+        }
+        if (trackList.size() == 1 && tickCounter < maxTime * 4) {
+            gameEnd();
+        } else if (!trackList.isEmpty()) {
+            // 0.3.1/0.4: "The re-stock speed is increased over time as well as
+            // with each team elimination from the game."
+            powerCreepSurvivors();
+        } else if (tickCounter < maxTime * 4) {
+            // Single-player game (force-started with queue.min_players not
+            // reached): the only lane just died, so there is no survivor to
+            // call gameEnd() on. Without this the arena would stay marked as
+            // in-use until maxTime expires.
+            cleanup();
+        }
+    }
+
+    /**
+     * Whether the members of {@code deadTrack} should watch the rest of this
+     * game instead of returning to the lobby immediately. Only true while the
+     * match genuinely continues without them: two or more other lanes must
+     * still be alive. With just the winner left (or while the game is already
+     * ending / cancelled) the old immediate-lobby behaviour is kept.
+     *
+     * <p>Called by {@link Track#closeTrack()} while the dead lane is still in
+     * {@link #trackList} but already marked not alive, so it is excluded by
+     * identity.</p>
+     */
+    public boolean shouldSpectateAfterElimination(Track deadTrack) {
+        if (cancelled || cleanedUp || matchEnding) return false;
+        int otherAliveTracks = 0;
+        for (Track track : trackList) {
+            if (track != deadTrack && track.isAlive()) otherAliveTracks++;
+        }
+        return SpectatorRules.shouldSpectate(otherAliveTracks, matchEnding, cancelled);
+    }
+
+    /** Registers a player who just entered spectator mode for this match. */
+    public void addSpectator(TWPlayer twPlayer) {
+        if (twPlayer != null && !spectators.contains(twPlayer)) {
+            spectators.add(twPlayer);
+        }
+    }
+
+    /** Removes a spectator who left on their own or disconnected. */
+    public void removeSpectator(TWPlayer twPlayer) {
+        if (twPlayer != null) spectators.remove(twPlayer);
+    }
+
+    /** Players currently watching this match after being eliminated. */
+    public List<TWPlayer> getSpectators() {
+        return Collections.unmodifiableList(spectators);
+    }
+
+    /**
+     * "Monsters are getting stronger" also fires when a player/team is
+     * eliminated (0.3.1), not only on the 2.5 minute timer.
+     */
+    private void powerCreepSurvivors() {
+        for (Track track : new ArrayList<>(trackList)) {
+            track.powerCreep();
+        }
+    }
+
+    private void gameEnd() {
+        matchEnding = true;
+        try {
+            if (!trackList.isEmpty()) {
+                Track last = trackList.getFirst();
+                if (last.isAlive()) last.closeTrack();
+            }
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Could not close the last lane in '" + arenaName + "': " + ex);
+        } finally {
+            // Even if a lane or tower cleanup hook fails, the arena must be
+            // released and the ticker stopped so it can host the next game.
+            cleanup();
+        }
+    }
+
+    private void staleMate() {
+        matchEnding = true;
+        List<Track> snapshot = new ArrayList<>(trackList);
+        for (Track track : snapshot) {
+            track.setLives(0);
+        }
+        try {
+            for (Track track : snapshot) {
+                try {
+                    track.closeTrack();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Could not close lane in '" + arenaName + "': " + ex);
+                }
+            }
+        } finally {
+            cleanup();
+        }
+    }
+
+    public void cancelGame() {
+        cancelled = true;
+        if (preparing) {
+            for (TWPlayer twPlayer : new ArrayList<>(preparingPlayers)) {
+                if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.left"));
+                }
+                twPlayer.exitPreparation(true);
+            }
+            preparing = false;
+            preparingPlayers.clear();
+            selectedTeams.clear();
+            cleanup();
+            return;
+        }
+        staleMate();
+    }
+
+    /** True while/after {@link #cancelGame()} tore this game down on plugin disable. */
+    public boolean isCancelled() {
+        return cancelled;
+    }
+
+    private void cleanup() {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        matchEnding = true;
+        if (gameTicker != null) gameTicker.cancel();
+        preparing = false;
+        preparingPlayers.clear();
+        selectedTeams.clear();
+        preparationLobby = null;
+        trackList.clear();
+        try {
+            releaseSpectators();
+        } finally {
+            // Even if a spectator could not be restored, free the arena so the
+            // next match can start.
+            GameManager.getInstance().gameEnd(arenaName);
+        }
+    }
+
+    /**
+     * Returns every remaining spectator of this match to the lobby. Used on
+     * normal match end, stalemate and cancellation. Spectators who already
+     * left or disconnected are no longer in the list.
+     */
+    private void releaseSpectators() {
+        if (spectators.isEmpty()) return;
+        List<TWPlayer> snapshot = new ArrayList<>(spectators);
+        spectators.clear();
+        for (TWPlayer spectator : snapshot) {
+            try {
+                if (spectator != null && spectator.getSpectatingGame() == this) {
+                    spectator.leaveSpectator(true);
+                }
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Spectator cleanup failed in '" + arenaName + "': " + ex);
+            }
+        }
+    }
+
+    public int getIncomeTimer() {
+        return incomeTimer;
+    }
+
+    public int getGameTimer() {
+        return gameTimer;
+    }
+
+    public int getTickCounter() {
+        return tickCounter;
+    }
+
+    /**
+     * True during the opening summon-protection window
+     * ({@code game.summon_protection_seconds}, 1 second = 4 ticks; 0 disables it).
+     */
+    public boolean isSummonProtected() {
+        int protectionSeconds = Settings.getInt("game.summon_protection_seconds");
+        if (protectionSeconds <= 0) return false;
+        return tickCounter - 1 < protectionSeconds * 4;
+    }
+
+    /**
+     * Whole seconds left in the summon-protection window (rounded up), or 0
+     * when the window is disabled or already over.
+     */
+    public int getSummonProtectionSecondsLeft() {
+        int protectionSeconds = Settings.getInt("game.summon_protection_seconds");
+        if (protectionSeconds <= 0) return 0;
+        int remainingTicks = protectionSeconds * 4 - (tickCounter - 1);
+        if (remainingTicks <= 0) return 0;
+        return (remainingTicks + 3) / 4;
+    }
+
+    public int getEliminations() {
+        return eliminations;
+    }
+
+    public List<Track> getTrackList() {
+        return trackList;
+    }
+
+    public Material getTowerPlaceMaterial() {
+        return towerPlaceMaterial;
+    }
+
+    public TeamMode getMode() {
+        return mode;
+    }
+
+    public int getTeamSize() {
+        return teamSize;
+    }
+}

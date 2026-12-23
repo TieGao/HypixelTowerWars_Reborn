@@ -1,0 +1,245 @@
+# ============================================================================
+#  TowerWarsReborn — sound effects (reconstructed)
+# ============================================================================
+#  The original Hypixel TowerWars never published its sound IDs. Everything
+#  below is a best-effort reconstruction from player reports (placement,
+#  summoning and "lost a life" sounds are confirmed to have existed), the
+#  vanilla 1.8.9 sound palette, and public TowerWars remakes. See
+#  `10_音效复原/` in the archive for the evidence and confidence of each cue.
+#
+#  No resource pack is needed: every entry is a standard Minecraft sound event.
+#  A cue can have one or more layers; layers play together. To mute one cue,
+#  set its list to `[]` (or a layer's `sound` to `none` / `volume` to 0).
+#
+#  Reload live with `/towerwars config reload` (or restart the server).
+#
+#  `sound` accepts:
+#      block.stone.place        modern namespaced sound key (minecraft: implied)
+#      minecraft:block.stone.place
+#      BLOCK_STONE_PLACE        legacy Bukkit constant spelling (also accepted)
+#  `volume` is clamped to 0.0–2.0 and `pitch` to 0.5–2.0.
+# ============================================================================
+
+# Master switch: false silences every cue (existing SkillManager/MapEvent
+# sounds are routed through this file too).
+enabled: true
+
+# Master multiplier applied to every layer's own volume (0.0–2.0).
+volume: 1.0
+
+limits:
+  # Tower shots (tower_attack_*): at most this many cues per game tick (0.25 s).
+  # A 60-tower board would otherwise flood clients with packets.
+  attack_sounds_per_tick: 6
+  # Kill-reward cues (mob_killed): at most this many per game tick.
+  kill_sounds_per_tick: 3
+
+# ----------------------------------------------------------------------------
+#  Cue reference: [reported] = directly mentioned for the original,
+#  [remake] = used by a public remake, [replica] = added feedback for this
+#  replica (no original evidence). See 10_音效复原/ for citations.
+# ----------------------------------------------------------------------------
+cues:
+  # --- lobby / match flow ------------------------------------------------
+  # [replica] lobby countdown tick (10, 5, 4, 3, 2, 1)
+  countdown:
+    - sound: block.note_block.hat
+      volume: 0.8
+      pitch: 1.0
+  # [replica] match start chime
+  game_start:
+    - sound: entity.player.levelup
+      volume: 0.8
+      pitch: 1.2
+  # [remake] challenge-complete toast for the winner
+  victory:
+    - sound: ui.toast.challenge_complete
+      volume: 1.0
+      pitch: 1.0
+  # [replica] villager "no" for the losing side / stalemate
+  defeat:
+    - sound: entity.villager.no
+      volume: 1.0
+      pitch: 0.9
+  # [remake] thunder when a lane is eliminated
+  lane_eliminated:
+    - sound: entity.lightning_bolt.thunder
+      volume: 0.6
+      pitch: 1.0
+  # [replica] ominous cue when monsters get stronger (+12.5% every 150 s)
+  power_creep:
+    - sound: entity.wither.spawn
+      volume: 0.4
+      pitch: 1.0
+  # [remake] soft pickup jingle every passive income payment
+  income:
+    - sound: entity.item.pickup
+      volume: 0.35
+      pitch: 1.6
+
+  # --- monsters / lives ---------------------------------------------------
+  # [reported + remake] losing a life: player was explicit that the sound was
+  # missing on 1.16; layer 1 = hurt, layer 2 = anvil knell. Exact ID unknown.
+  life_lost:
+    - sound: entity.player.hurt
+      volume: 1.0
+      pitch: 0.8
+    - sound: block.anvil.land
+      volume: 0.4
+      pitch: 0.6
+  # [replica] positive chime when your monster steals a life for you
+  life_stolen:
+    - sound: entity.player.levelup
+      volume: 0.5
+      pitch: 1.8
+  # [reported concept + Hypolia remake] a player said the Kunet remake kept
+  # the original summon sound; the exact ID is unverified. The default below
+  # follows Hypolia's public remake (button click). Auto-summon is silent so
+  # it does not click once per second.
+  summon_sent:
+    - sound: ui.button.click
+      volume: 0.6
+      pitch: 1.4
+  # [remake] kill reward ping (throttled by limits.kill_sounds_per_tick)
+  mob_killed:
+    - sound: entity.experience_orb.pickup
+      volume: 0.3
+      pitch: 1.2
+  # [remake] Zombie death split
+  mob_split:
+    - sound: entity.slime.squish
+      volume: 0.5
+      pitch: 0.7
+  # [remake] Enderman / Endermite teleport
+  mob_blink:
+    - sound: entity.enderman.teleport
+      volume: 0.5
+      pitch: 1.0
+  # [remake] Charged Creeper death explosion
+  mob_explode:
+    - sound: entity.generic.explode
+      volume: 0.6
+      pitch: 1.0
+  # [remake] a tower or web gets stunned/frozen
+  tower_stunned:
+    - sound: block.fire.extinguish
+      volume: 0.5
+      pitch: 1.2
+
+  # --- towers -------------------------------------------------------------
+  # [reported concept + Hypolia remake] a player said the Kunet remake kept
+  # the original placement sound; the exact ID is unverified. The default
+  # below follows Hypolia's public remake (stone place).
+  tower_place:
+    - sound: block.stone.place
+      volume: 1.0
+      pitch: 0.9
+  # [remake] upgrade: anvil use + short level-up chime
+  tower_upgrade:
+    - sound: block.anvil.use
+      volume: 0.6
+      pitch: 1.3
+    - sound: entity.player.levelup
+      volume: 0.5
+      pitch: 1.6
+  # [replica] tier-4 specialisation (larger version of the upgrade cue)
+  tower_specialize:
+    - sound: block.anvil.use
+      volume: 0.8
+      pitch: 1.1
+    - sound: entity.player.levelup
+      volume: 0.7
+      pitch: 1.4
+  # [remake] selling / replacing a tower
+  tower_sell:
+    - sound: entity.item.pickup
+      volume: 0.8
+      pitch: 0.7
+  # [replica] redstone "show range" button click
+  tower_range:
+    - sound: ui.button.click
+      volume: 0.5
+      pitch: 1.3
+  # Tower shots: [remake analogy] — remakes give each tower family a matching
+  # vanilla sound. Low volume + the per-tick limit keep large boards pleasant.
+  tower_attack_archer:
+    - sound: entity.arrow.shoot
+      volume: 0.35
+      pitch: 1.2
+  tower_attack_slime:
+    - sound: entity.slime.squish
+      volume: 0.35
+      pitch: 0.9
+  tower_attack_magma:
+    - sound: entity.blaze.shoot
+      volume: 0.3
+      pitch: 1.4
+  tower_attack_witch:
+    - sound: entity.witch.throw
+      volume: 0.35
+      pitch: 1.2
+  tower_attack_enderman:
+    - sound: entity.enderman.teleport
+      volume: 0.35
+      pitch: 1.2
+  tower_attack_guardian:
+    - sound: entity.guardian.attack
+      volume: 0.35
+      pitch: 1.2
+  tower_attack_tesla:
+    - sound: block.respawn_anchor.charge
+      volume: 0.35
+      pitch: 1.7
+
+  # --- player skills (0.4) ------------------------------------------------
+  # [replica] Fireball launch; impact uses vanilla explode like the old
+  # SkillManager did.
+  skill_fireball_cast:
+    - sound: entity.ghast.shoot
+      volume: 0.7
+      pitch: 0.9
+  skill_fireball_impact:
+    - sound: entity.generic.explode
+      volume: 1.0
+      pitch: 1.0
+  # [replica] freeze: icy hurt sound
+  skill_freeze:
+    - sound: entity.player.hurt_freeze
+      volume: 0.8
+      pitch: 1.1
+  # [replica] Nuke: thunder + explosion
+  skill_nuke:
+    - sound: entity.lightning_bolt.thunder
+      volume: 1.0
+      pitch: 0.8
+    - sound: entity.generic.explode
+      volume: 0.8
+      pitch: 0.8
+  # [existing] portal open / swallow / overcharge sounds were already in
+  # SkillManager before the sound system; values unchanged.
+  skill_portal_open:
+    - sound: block.portal.trigger
+      volume: 0.6
+      pitch: 1.4
+  skill_portal_swallow:
+    - sound: entity.enderman.teleport
+      volume: 0.6
+      pitch: 0.8
+  skill_overcharge:
+    - sound: block.beacon.activate
+      volume: 0.6
+      pitch: 1.6
+
+  # --- replica-only map events (extension, not original TowerWars) --------
+  # [existing] values unchanged from MapEventManager.
+  map_event_warning:
+    - sound: block.anvil.place
+      volume: 1.0
+      pitch: 0.7
+  map_event_impact:
+    - sound: entity.generic.explode
+      volume: 1.0
+      pitch: 0.8
+    - sound: block.anvil.land
+      volume: 1.0
+      pitch: 0.6

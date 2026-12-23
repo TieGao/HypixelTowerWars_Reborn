@@ -1,0 +1,128 @@
+# Inventory menus: summon mob, place tower, upgrade tower, stats.
+#
+# Placeholders: {0}, {1}... are filled by the plugin. Values passed in are
+# already-coloured components where the original line used a different colour
+# for the number, so keep the plain {n} markers as-is.
+
+# --- Upgrade tower menu -----------------------------------------------------
+inv.upgrade.title: "&8Upgrade Tower"
+inv.upgrade.show_range: "&fShow range"
+# Two-line lore of the "Show range" item.
+inv.upgrade.show_range_lore:
+  - "&aDisplay the tower range"
+  - "&awith particles for 3 seconds!"
+inv.upgrade.stats: "&fStats"
+inv.upgrade.shots: "&eShots: {0}"
+inv.upgrade.damage_dealt: "&eDamage: {0}"
+inv.upgrade.kills: "&eKills: {0}"
+# {0} = tower type name, {1} = roman numeral (I/II/III/IV).
+inv.upgrade.level_title: "&f{0} - {1}"
+# {0} = gold cost.
+inv.upgrade.upgrade_cost: "&eUpgrade for {0} gold"
+# {0} = current value, {1} = value after upgrading.
+inv.upgrade.upgrade_damage: "&bDamage: {0}&a >>> {1}"
+inv.upgrade.upgrade_reload: "&bReload: {0}&a >>> {1}"
+inv.upgrade.upgrade_dps: "&bDPS: {0}&a >>> {1}"
+inv.upgrade.upgrade_range: "&bRange: {0}&a >>> {1}"
+inv.upgrade.upgrade_splash: "&bSplash: {0}&a >>> {1}"
+inv.upgrade.max_level: "&cMAX LEVEL"
+# Current stats when the tower is already at max level.
+inv.upgrade.stat_damage: "&bDamage: {0}"
+inv.upgrade.stat_reload: "&bReload: {0}"
+inv.upgrade.stat_dps: "&bDPS: {0}"
+inv.upgrade.stat_range: "&bRange: {0}"
+inv.upgrade.stat_splash: "&bSplash: {0}"
+# "Special:" header; the following lines come from towerConfig.yml.
+inv.upgrade.special: "&dSpecial: "
+inv.upgrade.sell: "&fSell"
+# {0} = gold refunded right now (full price inside the sell window, otherwise
+# cost * economy.sell_refund_ratio).
+inv.upgrade.sell_lore: "&aSell it for {0}!"
+# Shown while the tower still qualifies for the full-price refund window.
+inv.upgrade.sell_full_price_active: "&aInside the full-price sell window!"
+# {0} = full-price sales still available this game.
+inv.upgrade.sell_full_price_remaining: "&aFull-price sales left this game: {0}"
+# Shown when the tower is too old for a full-price refund.
+inv.upgrade.sell_window_expired: "&eThe full-price sell window has expired."
+# Shown when all full-price sales for this game have been used up.
+inv.upgrade.sell_no_uses_left: "&eNo full-price sales left this game."
+inv.upgrade.replace: "&fReplace this tower!"
+inv.upgrade.replace_lore: "&aSell it to buy a new one!"
+# Lore of the two prestige (specialization) items.
+inv.upgrade.prestige_only_one:
+  - "&eOnly one specialization is"
+  - "&eavailable per tower!"
+# {0} = specialization name from towerConfig.yml.
+inv.upgrade.prestige_name: "&f{0}"
+inv.upgrade.not_enough_gold: "&cNot enough gold!"
+
+# --- Place tower menu -------------------------------------------------------
+inv.place.title: "&8Place Tower"
+# {0} = tower name from towerConfig.yml, {1} = roman numeral.
+inv.place.level_name: "&e{0} {1}"
+# {0} = specialization name from towerConfig.yml.
+inv.place.prestige_name: "&e{0}"
+# {0} = stat value from towerConfig.yml.
+inv.place.damage: "&bDamage: {0}"
+inv.place.reload: "&bReload: {0}"
+inv.place.range: "&bRange: {0}"
+inv.place.splash: "&bSplash: {0}"
+# {0} = gold cost.
+inv.place.cost: "&eCost: {0}"
+# "Special:" header; the following lines come from towerConfig.yml.
+inv.place.special: "&dSpecial: "
+# Lore line appended to a tower shortcut item (right-click a tower entry to get one).
+inv.place.shortcut_hint: "&7Right-click to place this tower quickly"
+# Chat feedback after right-clicking a tower entry in the place-tower menu.
+inv.place.shortcut_added: "&aTower shortcut added to your inventory."
+inv.place.shortcut_inventory_full: "&cYour inventory is full!"
+# Chat feedback when a tower shortcut cannot be used on the targeted block.
+inv.place.shortcut_invalid: "&cAim at an empty spot on your lane!"
+
+# --- Summon mob menu --------------------------------------------------------
+inv.summon.title: "&8Summon Mob"
+# {0} = monster name, {1} = evolution stars (from mobConfig.yml / MobState).
+inv.summon.mob_name: "&b{0}{1}"
+# {0} = current value (coloured by the plugin).
+inv.summon.cost: "&6Cost: {0}"
+inv.summon.health: "&6Health: {0}"
+inv.summon.speed: "&6Speed: {0}"
+inv.summon.income: "&6Income: {0}"
+# Only shown when the monster has a special skill (a mob.<MOB_TYPE>.skill list in names.yml).
+inv.summon.skill: "&dSpecial Ability: "
+inv.summon.max_evolution: "&eYou have reached the max evolution!"
+# {0} = income required for the next evolution.
+inv.summon.next_evolution: "&eReach {0} income to evolve!"
+# {0} = remaining stock or inv.summon.infinite.
+inv.summon.stock: "&eStock: {0}"
+inv.summon.infinite: "&6Infinite"
+# {0} = how many times this monster has been summoned.
+inv.summon.summoned: "&eSummoned: {0}"
+inv.summon.bonus_header: "&eSummoned bonus:"
+# Auto-summon status block at the bottom of each monster's lore.
+inv.summon.auto_on: "&aAuto-summon: ON (right-click to turn off)"
+inv.summon.auto_off: "&7Auto-summon: OFF"
+inv.summon.auto_hint: "&7Right-click this monster to auto-summon it every second."
+inv.summon.not_enough_gold: "&cNot enough gold!"
+inv.summon.bonus.health: "&6+{0} extra health"
+inv.summon.bonus.speed: "&6+{0} extra speed"
+inv.summon.bonus.income: "&6+{0} extra income"
+inv.summon.bonus.healing: "&6Extra healing: {0}%"
+inv.summon.bonus.slow: "&6Extra slowness: {0}%"
+inv.summon.bonus.blind: "&6Extra blindness: {0}%"
+inv.summon.bonus.tp: "&6Extra TP distance: {0}%"
+inv.summon.bonus.stun: "&6Extra stun range: {0}%"
+inv.summon.bonus.none: "&6No bonus as of yet."
+
+# --- Stats menu -------------------------------------------------------------
+inv.stats.title: "&8Stats"
+inv.stats.games_won: "&aGames Won"
+inv.stats.games_lost: "&cGames Lost"
+inv.stats.mob_kills: "&2Mob Kills"
+inv.stats.towers_placed: "&9Towers Placed"
+inv.stats.gold_spent: "&6Gold Spent"
+inv.stats.mobs_sent: "&5Mobs Sent"
+# {0} = the player's own value.
+inv.stats.you: "&fYou: {0}"
+# {0} = rank, {1} = player name, {2} = value.
+inv.stats.leaderboard_entry: "&7{0}. {1} ({2})"

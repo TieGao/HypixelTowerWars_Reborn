@@ -1,0 +1,11 @@
+# 复刻原创扩展：可选的地图事件（settings.yml -> map_events），原版没有。
+events.usage: "&c用法：/towerwars mapevent <场地> [fall]"
+events.unknown_type: "&c未知的地图事件类型：{0}。可用：fall"
+events.no_game: "&c场地 {0} 当前没有进行中的对局。"
+events.pending: "&e场地 {0} 已有一个待触发的落石事件。"
+events.triggered: "&a已在 {1} 触发地图事件 '{0}'。"
+events.no_target: "&e没有可用的落石目标（既没有塔也没有路径点）。"
+# {0} = 距离落地的秒数。
+events.fall.warning: "&c落石来袭：{0} 秒后砸向你的车道！"
+# {0} = 被眩晕的塔数，{1} = 受击怪物数。
+events.fall.impact: "&c落石砸下！被眩晕的塔：{0}，受击怪物：{1}。"

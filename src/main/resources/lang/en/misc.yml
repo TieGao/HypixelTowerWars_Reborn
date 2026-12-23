@@ -1,0 +1,28 @@
+# Listeners, signs, towers, mobs and other messages.
+
+# --- Signs (SignManager) ---
+misc.sign.status_disabled: "&cDISABLED"
+misc.sign.status_full: "&cFULL"
+misc.sign.protected: "This sign is protected by towerwars!"
+misc.sign.arena_missing: "The arena \"{0}\" doesn't exist."
+misc.sign.no_permission: "No permission! If you believe this is a mistake ask a server administrator to grant you towerwars.usesign!"
+misc.sign.arena_full: "The arena is full!"
+misc.sign.arena_disabled: "This arena is disabled!"
+
+# --- Debug stick (DebugStickListener) ---
+misc.debug.no_entity_hit: "No hits for entities, checking for blocks."
+misc.debug.entity_belongs: "Entity belongs to tower: {0}"
+misc.debug.tesla_extra: "Additional debug for tesla tower: {0}"
+misc.debug.entity_not_tower: "&cEntity doesn't belong to a tower."
+misc.debug.block_belongs: "Block belongs to tower: {0}"
+misc.debug.block_not_tower: "Block is not occupied by a tower."
+
+# --- Lobby items (LobbyItemClickListener) ---
+misc.lobby.stats_disabled: "Stat tracking is disabled."
+
+# --- Towers ---
+misc.tower.upgrade_available: "&a✜&f UPGRADE AVAILABLE &a✜"
+
+# --- Mobs ---
+misc.mob.kill_bonus: "&6+{0} gold &7(&b+{1} income&7)"
+misc.mob.kill_bonus_no_income: "&6+{0} gold"

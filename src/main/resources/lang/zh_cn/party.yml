@@ -1,0 +1,82 @@
+# 自由组队（Party）文案：/towerwars party <子命令>。
+# {0}、{1}…… 由 Lang.c / Lang.list 的参数替换。
+
+party.usage:
+  - "&e队伍命令："
+  - "&e/towerwars party invite <玩家> &7- 邀请一名玩家加入你的队伍"
+  - "&e/towerwars party accept &7- 接受最近收到的队伍邀请"
+  - "&e/towerwars party leave &7- 离开当前队伍"
+  - "&e/towerwars party kick <玩家> &7- 踢出队员（仅队长）"
+  - "&e/towerwars party list &7- 查看队伍成员"
+  - "&e/towerwars party disband &7- 解散队伍（仅队长）"
+  - "&e/towerwars party join <场地> &7- 全队一起加入队伍队列（仅队长）"
+party.unknown_subcommand: "&c未知的队伍子命令：{0}"
+party.generic_error: "&c出现了一些问题，请重试。"
+party.not_now: "&c你正在游戏或大厅中，此时无法管理队伍。"
+
+# /towerwars party invite <玩家>
+party.invite.usage: "&c用法：/towerwars party invite <玩家>"
+party.invite.self: "&c你不能邀请自己。"
+party.invite.target_offline: "&c{0} 不在线。"
+party.invite.not_leader: "&c只有队长可以邀请玩家。"
+party.invite.target_in_party: "&c{0} 已经在其他队伍中。"
+party.invite.full: "&c你的队伍已满（{0}/{1}）。"
+party.invite.sent: "&a已邀请 {0}，对方需在 {1} 秒内使用 /towerwars party accept 接受。"
+party.invite.received: "&e{0} 邀请你加入对方队伍！请在 {1} 秒内输入 &a/towerwars party accept&e 接受。"
+
+# /towerwars party accept
+party.accept.usage: "&c用法：/towerwars party accept"
+party.accept.already_in_party: "&c你已经在队伍中了。"
+party.accept.no_invite: "&c你没有待处理的队伍邀请。"
+party.accept.expired: "&c你的队伍邀请已过期。"
+party.accept.party_gone: "&c该队伍已不存在。"
+party.accept.party_full: "&c该队伍已满。"
+party.accept.joined: "&a你加入了 {0} 的队伍。"
+party.accept.member_joined: "&a{0} 加入了队伍。"
+
+# /towerwars party leave
+party.leave.usage: "&c用法：/towerwars party leave"
+party.leave.not_in_party: "&c你不在任何队伍中。"
+party.leave.left: "&e你离开了队伍。"
+party.leave.member_left: "&e{0} 离开了队伍。"
+party.leave.new_leader: "&e{0} 成为了新的队长。"
+party.disbanded_single: "&e队伍只剩一人，已自动解散。"
+
+# /towerwars party kick <玩家>
+party.kick.usage: "&c用法：/towerwars party kick <玩家>"
+party.kick.not_in_party: "&c你不在任何队伍中。"
+party.kick.not_leader: "&c只有队长可以踢出队员。"
+party.kick.self: "&c你不能踢出自己。请使用 /towerwars party leave。"
+party.kick.target_not_found: "&c{0} 不在你的队伍中。"
+party.kick.kicked: "&e{0} 已被踢出队伍。"
+party.kick.kicked_target: "&c你被 {0} 踢出了队伍。"
+
+# /towerwars party list
+party.list.usage: "&c用法：/towerwars party list"
+party.list.not_in_party: "&c你不在任何队伍中。"
+party.list.header: "&e队伍成员（{0}/{1}）："
+party.list.leader: "&6- {0} &7（队长）"
+party.list.member: "&f- {0}"
+
+# /towerwars party disband
+party.disband.usage: "&c用法：/towerwars party disband"
+party.disband.not_in_party: "&c你不在任何队伍中。"
+party.disband.not_leader: "&c只有队长可以解散队伍。"
+party.disband.done: "&e你解散了队伍。"
+party.disband.notice: "&e队长已解散队伍。"
+
+# /towerwars party join <场地>
+party.join.usage: "&c用法：/towerwars party join <场地>"
+party.join.not_in_party: "&c你不在任何队伍中。请先用 /towerwars party invite <玩家> 组建队伍。"
+party.join.not_leader: "&c只有队长可以带领队伍加入游戏。"
+party.join.team_disabled: "&c本服已关闭队伍模式。"
+party.join.arena_not_found: "&c该场地不存在。"
+party.join.arena_disabled: "&c该场地已禁用。"
+party.join.arena_occupied: "&c该场地已被占用。"
+party.join.arena_other_mode: "&c该场地已有另一种模式的队列（{0}）。"
+party.join.too_few: "&c队伍人数不足：每队需要 {0} 人，当前只有 {1} 人。"
+party.join.too_many: "&c你的队伍有 {0} 人，超过了每队 {1} 人的上限，无法一起加入。"
+party.join.member_offline: "&c{0} 不在线。所有队员必须在线才能一起加入。"
+party.join.member_busy: "&c{0} 正在游戏、大厅或编辑器中。所有队员都必须处于空闲状态才能加入。"
+party.join.no_space: "&c该场地的队列剩余位置不足以容纳整支队伍（剩余 {0} 个位置）。"
+party.join.started: "&a你的队伍正在以 {1} 人队伍加入 {0}。"

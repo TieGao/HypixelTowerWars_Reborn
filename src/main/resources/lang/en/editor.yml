@@ -1,0 +1,172 @@
+# Arena editor menus, instructions book and editor chat messages.
+
+# --- Instructions book (one list key per page, one entry per line) ---
+editor.book.title: "Instructions"
+editor.book.author: "TowerWars"
+editor.book.page1:
+  - "&cArena world"
+  - ""
+  - "&0The arena world is the world in which all tracks will be located. You cannot set track spawns, bounds or path waypoints in any other world."
+editor.book.page2:
+  - "&cTrack spawns"
+  - ""
+  - "&7&oEach track spawn belongs to a specific track. A track has its own bounds and path waypoints. All tracks are identical in their bounds, path configurations and ORIENTATION but can differ elsewhere."
+  - "&0             continue->"
+editor.book.page3:
+  - "&0Track spawns are 'anchors' for each track. They are the only absolute location that is stored, all bounds and path waypoints are vectors and therefore relative to their corresponding track spawns. This allows easier moving and configuring of tracks."
+editor.book.page4:
+  - "&cTrack bounds"
+  - ""
+  - "&0Track bounds are 2-dimensional 'corners' of a track. The Y coordinate is ignored, therefore tracks can not be stacked on top of one another. Towers can only be placed INSIDE track bounds."
+editor.book.page5:
+  - "&0The bounds must form a rectangle. They need to be set only for one track spawn and will be automatically configured for all other tracks. The same applies to path waypoints."
+  - "&0(read page 3)"
+editor.book.page6:
+  - "&cPaths"
+  - ""
+  - "&0Paths are made up of waypoints that tell the mobs where to go. Mobs can only move in a straight line. There can be multiple paths in a single track"
+editor.book.page7:
+  - "&cPath waypoints"
+  - ""
+  - "&0Waypoints need to be set in the correct order (start to end). Between two neighbouring waypoints at most one coordinate direction can differ."
+
+# --- Items given while in editor mode ---
+editor.item.options.name: "&cEditor options"
+editor.item.exit.name: "&cEXIT"
+editor.item.exit.lore:
+  - "&fLeft click -> &aSAVE"
+  - "&fSneak + right click -> &cDISCARD"
+editor.item.track_spawn_stick.name: "&6Track Spawn Configurator"
+editor.item.track_spawn_stick.lore:
+  - "Left click to set new track spawn"
+  - "Right click to remove track spawn"
+editor.item.track_bounds_fence.name: "&6Track Bounds Configurator"
+editor.item.track_bounds_fence.lore:
+  - "Left click to set new track bound"
+  - "Right click to remove track bound"
+  - ""
+  - "&7Configure track bounds in relation to the"
+  - "&7track spawn you were teleported to!"
+editor.item.waypoint_configurator.name: "&6Waypoint configurator"
+editor.item.waypoint_configurator.lore:
+  - "Left click to set a new waypoint"
+  - "Right click to remove waypoint"
+  - ""
+  - "&7Select the path you are editing"
+  - "&7with the path selection tool!"
+  - ""
+  - "&7Configure waypoints in relation to the"
+  - "&7track spawn you were teleported to!"
+editor.item.path_selection.name: "&6Path selection"
+editor.item.path_selection.lore:
+  - "Left click to change path"
+  - "Right click to remove selected path"
+
+# Path list entries shown in the path selection tool.
+editor.path.entry: "&7Path {0}&7: {1}&7 waypoints"
+editor.path.entry_selected: "&ePath {0}&e: {1}&e waypoints"
+
+# --- Editor options inventory ---
+editor.options.world_name.name: "&fConfigure world name"
+editor.options.world_name.value_set: "&aWorld name: {0}"
+editor.options.world_name.value_unset: "&cWorld name: null"
+editor.options.world_name.hint: "Left click -> set new at current world"
+
+editor.options.track_spawns.name: "&fConfigure track spawns"
+editor.options.track_spawns.configured_ok: "&aConfigured: {0}"
+editor.options.track_spawns.configured_bad: "&cConfigured: {0}"
+editor.options.track_spawns.lore:
+  - "Left click -> get edit stick"
+  - "Right click -> remove last entry"
+  - ""
+editor.options.track_spawns.entry: "&7 - [{0}]"
+
+editor.options.track_bounds.name: "&fConfigure track bounds"
+editor.options.track_bounds.configured_ok: "&aConfigured: {0}"
+editor.options.track_bounds.configured_bad: "&cConfigured: {0}"
+editor.options.track_bounds.lore:
+  - "Left click -> get edit fence"
+  - "Right click -> remove last entry"
+  - ""
+  - "&cCarefully read instructions!"
+  - ""
+editor.options.track_bounds.first_spawn: "&cFirst set a track spawn!"
+editor.options.track_bounds.entry: "&7 - [{0}]"
+
+editor.options.track_paths.name: "&fConfigure track paths"
+editor.options.track_paths.configured_yes: "&aConfigured: YES"
+editor.options.track_paths.configured_no: "&cConfigured: NO"
+editor.options.track_paths.lore:
+  - "Left click -> get tools"
+  - "Right click -> create new path"
+  - ""
+  - "&cCarefully read instructions!"
+  - ""
+
+editor.options.enabled.name: "&fToggle enabled status"
+editor.options.enabled.lore_enabled: "&fTrack is &aEnabled"
+editor.options.enabled.lore_disabled: "&fTrack is &cDisabled"
+
+editor.options.lobby_spawn.name: "&fSet pregame lobby spawn"
+editor.options.lobby_spawn.warning: "If none is set players won't teleport."
+editor.options.lobby_spawn.left_click: "Left click -> set new"
+editor.options.lobby_spawn.location_set: "&aLocation: {0}"
+editor.options.lobby_spawn.location_unset: "&cLocation: not set"
+
+editor.options.tower_block.name: "&fTower place block"
+editor.options.tower_block.left_click: "Left click -> set new material"
+editor.options.tower_block.material_set: "&aCurrently set: {0}"
+editor.options.tower_block.material_unset: "&cCurrently set: null"
+editor.options.tower_block.description:
+  - "&fDefine the type of block players"
+  - "&fcan place towers on"
+
+# --- Editor chat messages ---
+editor.arena.already_editing: "Someone is already configuring this arena."
+editor.arena.existing: "The arena already exists. You are editing an already existing arena."
+editor.arena.creating: "Creating a new arena '{0}'"
+editor.arena.saved: "Configuration saved."
+editor.arena.discarded: "Discarded changes."
+editor.arena.quit: "Quit editing mode."
+editor.arena.invalid_config: "&cYour configuration is invalid."
+editor.arena.discard_hint: "&eTo discard changes right click while sneaking."
+
+editor.world.not_set: "&cFirst set the world name!"
+editor.world.mismatch: "&cThe locations world doesn't match with the worldName you set! ({0}&c)"
+editor.world.does_not_exist: "&eThe world you provided doesn't exist."
+
+editor.track_spawns.none_left: "There are no track spawns left!"
+editor.track_spawns.removed_last: "Removed track spawn {0}"
+editor.track_spawns.already_exists: "&eThis location is a track spawn already!"
+editor.track_spawns.added: "Added a new track spawn: {0}"
+editor.track_spawns.configure_first: "Configure a track spawn first!"
+editor.track_spawns.all_set: "&eYou have already set all track spawns!"
+editor.track_spawns.removed_one: "Removed track spawn: {0}"
+
+editor.track_bounds.none_left: "There are no track bounds left!"
+editor.track_bounds.removed_last: "Removed track bound {0}"
+editor.track_bounds.already_exists: "This location is already a track bound!"
+editor.track_bounds.all_set: "&eYou have already set all track bounds!"
+editor.track_bounds.removed_one: "Removed track bound: {0}"
+editor.track_bounds.not_rectangle: "&eTrack bounds don't form a rectangle!"
+
+editor.paths.none_left: "No paths left!"
+editor.paths.removed: "Removed path with {0} waypoints."
+editor.paths.make_first: "&eFirst make (and select) a path!"
+editor.paths.waypoint_already: "This is already a waypoint."
+editor.paths.waypoint_added: "Added a new waypoint."
+editor.paths.waypoint_removed: "Removed waypoint: {0}"
+editor.paths.selected: "Selected path {0} with {1} waypoints."
+editor.paths.too_short: "&eEach path must consist of at least 3 waypoints."
+editor.paths.consecutive_invalid: "&eConsecutive path waypoints can differ in at most one coordinate."
+
+editor.error.index_out_of_bounds_add: "An error occurred. IndexOutOfBounds in addNewWaypoint. Contact the developer."
+editor.error.index_out_of_bounds_remove: "An error occurred. IndexOutOfBounds in removeNewWaypoint. Contact the developer."
+
+editor.material.prompt: "Enter the name of the material you wish to use as the tower placement block in chat."
+editor.material.success: "New material set successfully."
+editor.material.invalid: "The material you provided is invalid."
+editor.material.invalid_list: "&fThe list of available materials can be found {0}"
+editor.material.invalid_list_link: "&cHERE"
+editor.material.title: "Write material in chat"
+editor.material.answer_first: "Answer first"

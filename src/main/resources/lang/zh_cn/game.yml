@@ -1,0 +1,121 @@
+# 对局内文案：开始/结束、生命、收入、队列、侧边栏、玩家。
+
+# 开局召唤保护期（game.summon_protection_seconds）。
+# {0} = 距离可以召唤怪物还剩的整秒数。
+game.summon_protection: "&c你还不能召唤怪物（还需 {0} 秒）。"
+
+# 大厅集合倒计时（queue.countdown_seconds）。
+# {0} = 倒计时总秒数 / 剩余秒数。
+queue.countdown_started: "&e集合倒计时开始：{0} 秒后进入准备大厅。"
+queue.countdown_message: "&e将在 {0} 秒后进入准备大厅。"
+
+# --- 对局开始 / 结束 ---------------------------------------------------------
+game.started: "游戏开始"
+# {0} = 带颜色的车道名（见 sidebar.color.*），如 RED / ORANGE。
+game.lane_lost: "{0}&c 已被淘汰！"
+game.lost: "&c你输了"
+game.won: "&6你赢了！"
+game.left_forfeit: "你离开了游戏，因此放弃了本场战斗。"
+game.server_error: "&c服务器发生错误，请尝试其他场地。"
+
+# --- 队列 -------------------------------------------------------------------
+queue.arena_unavailable: "该场地当前不可用。"
+queue.already_in_queue: "你已经在队列中了！"
+queue.not_in_queue: "你不在任何队列中！"
+queue.force_start_not_enough: "人数不足，无法强制开局！"
+queue.left: "你已离开队列。"
+# {0} = 玩家显示名，{1} = 当前人数，{2} = 人数上限。
+queue.player_left: "{0}&f 离开了队列（{1}/{2}）"
+# {0} = 当前人数，{1} = 人数上限。
+queue.joined: "你加入了队列（{0}/{1}）"
+# {0} = 玩家显示名，{1} = 当前人数，{2} = 人数上限。
+queue.player_joined: "{0}&f 加入了队列（{1}/{2}）"
+queue.countdown_canceled: "游戏开局倒计时已取消。"
+# 大厅 BossBar：{0} = 当前人数，{1} = 人数上限。
+queue.bossbar.players: "&f玩家：{0}/{1}"
+# {0} = 剩余秒数。
+queue.bossbar.starting: "&e   准备大厅开启：{0}"
+queue.item.leave.name: "&c离开"
+queue.item.leave.lore:
+  - "右键 -> 离开"
+queue.item.stats.name: "&e统计"
+queue.item.stats.lore:
+  - "右键 -> 查看统计"
+queue.item.skill.name: "&b选择技能"
+queue.item.skill.lore:
+  - "右键 -> 选择本局技能"
+  - "准备阶段结束前可更改"
+
+# --- 准备阶段（game.preparation_seconds）-------------------------------------
+prep.started: "&6准备阶段开始！剩余 {0} 秒。&e右键对应颜色的羊毛选择队伍，使用 /towerwars skill 或物品栏中的附魔书选择技能。"
+prep.countdown: "&e距离正式开局还有 {0} 秒。"
+prep.actionbar: "&6准备阶段：&f{0}s &8| &e当前队伍：{1}"
+prep.team_none: "&7未选择"
+prep.team_selected: "&a你已加入 {0}&a 队（{1}/{2}）。"
+prep.team_full: "&c{0}&c 队已满（{1} 人）。"
+prep.auto_assigned: "&e准备时间结束，你已被自动分配到 {0}&e 队。"
+prep.left: "&e你已离开准备大厅。"
+
+# --- 车道 / 生命 -------------------------------------------------------------
+# {0} = 带颜色的车道名，{1} = 怪物名。
+track.lost_two: "&c你被 {0}&c 夺走了 2❤&7（{1}&7）"
+# {0} = 带颜色的车道名。
+track.gave_one: "&a你给予了 {0}&a 1❤"
+# {0} = 带颜色的车道名，{1} = 怪物名。
+track.stole_one: "&a你从 {0}&a 偷取了 1&c❤&a&7（{1}&7）"
+track.dead: "你已阵亡。"
+track.power_creep: "&4怪物正在变强"
+
+# --- 侧边栏 -----------------------------------------------------------------
+sidebar.title: "&e塔防战争"
+# {0} = 带颜色的数值。
+sidebar.gold: "&6金币：{0}"
+sidebar.income: "&6收入：{0}"
+sidebar.next_income: "&6下次收入：{0}"
+sidebar.timer: "&f计时：{0}"
+# {0} = 带颜色的颜色名，{1} = 剩余生命。
+sidebar.track_line: "{0}&f：{1}"
+sidebar.you: "&7 (你)"
+sidebar.color.black: "黑色"
+sidebar.color.dark_blue: "深蓝"
+sidebar.color.dark_green: "深绿"
+sidebar.color.dark_aqua: "深青"
+sidebar.color.dark_red: "深红"
+sidebar.color.dark_purple: "深紫"
+sidebar.color.gold: "金色"
+sidebar.color.gray: "灰色"
+sidebar.color.dark_gray: "深灰"
+sidebar.color.blue: "蓝色"
+sidebar.color.green: "绿色"
+sidebar.color.aqua: "青色"
+sidebar.color.red: "红色"
+sidebar.color.light_purple: "粉色"
+sidebar.color.yellow: "黄色"
+sidebar.color.white: "白色"
+sidebar.color.orange: "橙色"
+sidebar.color.unknown: "?"
+
+# --- 玩家 -------------------------------------------------------------------
+player.item.place_tower: "放置防御塔"
+player.item.summon_mob: "召唤怪物"
+player.item.upgrade_tower: "升级防御塔"
+player.max_towers: "&c你已达到防御塔数量上限！"
+# {0} = 防御塔名，{1} = 金币花费，{2} = 已放置 / 上限。
+player.tower_placed: "&a你放置了以下防御塔：{0}&a，花费 {1}&a 金币 {2}"
+# {0} = 金币数量，如 +5。
+player.income_received: "&e你获得了 {0}&e 金币的被动收入！"
+player.not_enough_gold: "&c金币不足！"
+
+# --- 旁观模式 ---------------------------------------------------------------
+# 对局仍在进行时被淘汰：玩家以旁观模式观看，直到对局结束、输入 /towerwars leave 或断开连接。
+spectator.entered: "&c你已被淘汰！&7已进入旁观模式观看本局对局，输入 &f/towerwars leave&7 可离开旁观。"
+spectator.left: "&e你已离开旁观模式。"
+spectator.match_over: "&e本局对局已结束，你已退出旁观模式。"
+
+# --- 对局中断线重连容错（game.reconnect_grace_seconds）-----------------------
+# {0} = 玩家显示名，{1} = 容错秒数。
+reconnect.track_held: "&e{0} &e与服务器断开连接。其车道/队伍将保留 &f{1} 秒&e 等待重连；超时将按退出对局处理。"
+# {0} = 玩家重新连接时剩余的容错秒数。
+reconnect.restored: "&a欢迎回来！你已重新连接并回到本局对局。&7（剩余容错 {0} 秒）"
+# {0} = 玩家显示名。
+reconnect.teammate_returned: "&a{0} 已重新连接并回到本局对局。"

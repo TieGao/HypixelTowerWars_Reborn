@@ -1,0 +1,172 @@
+# 场地编辑器菜单、说明书与编辑器聊天信息。
+
+# --- 说明书（每页一个 list 键，每行一个条目） ---
+editor.book.title: "使用说明"
+editor.book.author: "TowerWars"
+editor.book.page1:
+  - "&c场地世界"
+  - ""
+  - "&0场地世界是所有赛道所在的世界。你不能在其他世界设置赛道出生点、边界或路径点。"
+editor.book.page2:
+  - "&c赛道出生点"
+  - ""
+  - "&7&o每个赛道出生点属于一条特定的赛道。每条赛道都有自己的边界和路径点。所有赛道的边界、路径配置和朝向完全相同，但其他方面可以不同。"
+  - "&0             继续->"
+editor.book.page3:
+  - "&0赛道出生点是每条赛道的“锚点”。它是唯一存储的绝对位置，所有边界和路径点都是向量，因此相对于各自赛道的出生点。这样可以更方便地移动和配置赛道。"
+editor.book.page4:
+  - "&c赛道边界"
+  - ""
+  - "&0赛道边界是赛道的二维“角点”。Y 坐标会被忽略，因此赛道不能上下堆叠。塔只能放置在赛道边界内部。"
+editor.book.page5:
+  - "&0边界必须构成一个矩形。只需为一条赛道出生点设置，其他赛道会自动套用。路径点也是如此。"
+  - "&0（见第 3 页）"
+editor.book.page6:
+  - "&c路径"
+  - ""
+  - "&0路径由路径点组成，用来告诉怪物该往哪里走。怪物只能沿直线移动。一条赛道可以有多条路径"
+editor.book.page7:
+  - "&c路径点"
+  - ""
+  - "&0路径点必须按正确顺序设置（从起点到终点）。相邻两个路径点之间最多只能有一个坐标方向不同。"
+
+# --- 编辑模式下给予的物品 ---
+editor.item.options.name: "&c编辑器选项"
+editor.item.exit.name: "&c退出"
+editor.item.exit.lore:
+  - "&f左键点击 -> &a保存"
+  - "&f潜行 + 右键点击 -> &c放弃"
+editor.item.track_spawn_stick.name: "&6赛道出生点配置器"
+editor.item.track_spawn_stick.lore:
+  - "左键点击设置新的赛道出生点"
+  - "右键点击移除赛道出生点"
+editor.item.track_bounds_fence.name: "&6赛道边界配置器"
+editor.item.track_bounds_fence.lore:
+  - "左键点击设置新的赛道边界"
+  - "右键点击移除赛道边界"
+  - ""
+  - "&7以你被传送到的赛道出生点为基准"
+  - "&7配置赛道边界！"
+editor.item.waypoint_configurator.name: "&6路径点配置器"
+editor.item.waypoint_configurator.lore:
+  - "左键点击设置新的路径点"
+  - "右键点击移除路径点"
+  - ""
+  - "&7使用路径选择工具"
+  - "&7选择你要编辑的路径！"
+  - ""
+  - "&7以你被传送到的赛道出生点为基准"
+  - "&7配置路径点！"
+editor.item.path_selection.name: "&6路径选择"
+editor.item.path_selection.lore:
+  - "左键点击切换路径"
+  - "右键点击移除所选路径"
+
+# 路径选择工具中显示的路径条目。
+editor.path.entry: "&7路径 {0}&7：{1}&7 个路径点"
+editor.path.entry_selected: "&e路径 {0}&e：{1}&e 个路径点"
+
+# --- 编辑器选项菜单 ---
+editor.options.world_name.name: "&f配置世界名称"
+editor.options.world_name.value_set: "&a世界名称：{0}"
+editor.options.world_name.value_unset: "&c世界名称：未设置"
+editor.options.world_name.hint: "左键点击 -> 设置为当前世界"
+
+editor.options.track_spawns.name: "&f配置赛道出生点"
+editor.options.track_spawns.configured_ok: "&a已配置：{0}"
+editor.options.track_spawns.configured_bad: "&c已配置：{0}"
+editor.options.track_spawns.lore:
+  - "左键点击 -> 获取编辑棒"
+  - "右键点击 -> 移除最后一项"
+  - ""
+editor.options.track_spawns.entry: "&7 - [{0}]"
+
+editor.options.track_bounds.name: "&f配置赛道边界"
+editor.options.track_bounds.configured_ok: "&a已配置：{0}"
+editor.options.track_bounds.configured_bad: "&c已配置：{0}"
+editor.options.track_bounds.lore:
+  - "左键点击 -> 获取编辑栅栏"
+  - "右键点击 -> 移除最后一项"
+  - ""
+  - "&c请仔细阅读说明书！"
+  - ""
+editor.options.track_bounds.first_spawn: "&c请先设置一个赛道出生点！"
+editor.options.track_bounds.entry: "&7 - [{0}]"
+
+editor.options.track_paths.name: "&f配置赛道路径"
+editor.options.track_paths.configured_yes: "&a已配置：是"
+editor.options.track_paths.configured_no: "&c已配置：否"
+editor.options.track_paths.lore:
+  - "左键点击 -> 获取工具"
+  - "右键点击 -> 创建新路径"
+  - ""
+  - "&c请仔细阅读说明书！"
+  - ""
+
+editor.options.enabled.name: "&f切换启用状态"
+editor.options.enabled.lore_enabled: "&f赛道状态：&a已启用"
+editor.options.enabled.lore_disabled: "&f赛道状态：&c已禁用"
+
+editor.options.lobby_spawn.name: "&f设置开局大厅出生点"
+editor.options.lobby_spawn.warning: "如果未设置，玩家将不会被传送。"
+editor.options.lobby_spawn.left_click: "左键点击 -> 设置新位置"
+editor.options.lobby_spawn.location_set: "&a位置：{0}"
+editor.options.lobby_spawn.location_unset: "&c位置：未设置"
+
+editor.options.tower_block.name: "&f放塔方块"
+editor.options.tower_block.left_click: "左键点击 -> 设置新材质"
+editor.options.tower_block.material_set: "&a当前设置：{0}"
+editor.options.tower_block.material_unset: "&c当前设置：未设置"
+editor.options.tower_block.description:
+  - "&f定义玩家可以在哪种方块上"
+  - "&f放置塔"
+
+# --- 编辑器聊天信息 ---
+editor.arena.already_editing: "已经有其他人在配置这个场地了。"
+editor.arena.existing: "该场地已存在，你正在编辑一个已有场地。"
+editor.arena.creating: "正在创建新场地“{0}”"
+editor.arena.saved: "配置已保存。"
+editor.arena.discarded: "已放弃更改。"
+editor.arena.quit: "已退出编辑模式。"
+editor.arena.invalid_config: "&c你的配置无效。"
+editor.arena.discard_hint: "&e若要放弃更改，请在潜行时右键点击。"
+
+editor.world.not_set: "&c请先设置世界名称！"
+editor.world.mismatch: "&c该位置所在的世界与你设置的世界名称不匹配！（{0}&c）"
+editor.world.does_not_exist: "&e你提供的世界不存在。"
+
+editor.track_spawns.none_left: "已经没有赛道出生点了！"
+editor.track_spawns.removed_last: "已移除赛道出生点 {0}"
+editor.track_spawns.already_exists: "&e该位置已经是赛道出生点了！"
+editor.track_spawns.added: "已添加新的赛道出生点：{0}"
+editor.track_spawns.configure_first: "请先配置一个赛道出生点！"
+editor.track_spawns.all_set: "&e你已经设置了所有赛道出生点！"
+editor.track_spawns.removed_one: "已移除赛道出生点：{0}"
+
+editor.track_bounds.none_left: "已经没有赛道边界了！"
+editor.track_bounds.removed_last: "已移除赛道边界 {0}"
+editor.track_bounds.already_exists: "该位置已经是赛道边界了！"
+editor.track_bounds.all_set: "&e你已经设置了所有赛道边界！"
+editor.track_bounds.removed_one: "已移除赛道边界：{0}"
+editor.track_bounds.not_rectangle: "&e赛道边界无法构成矩形！"
+
+editor.paths.none_left: "没有路径了！"
+editor.paths.removed: "已移除包含 {0} 个路径点的路径。"
+editor.paths.make_first: "&e请先创建（并选择）一条路径！"
+editor.paths.waypoint_already: "这已经是一个路径点了。"
+editor.paths.waypoint_added: "已添加新的路径点。"
+editor.paths.waypoint_removed: "已移除路径点：{0}"
+editor.paths.selected: "已选择路径 {0}，共 {1} 个路径点。"
+editor.paths.too_short: "&e每条路径至少需要包含 3 个路径点。"
+editor.paths.consecutive_invalid: "&e相邻路径点之间最多只能有一个坐标不同。"
+
+editor.error.index_out_of_bounds_add: "发生错误：addNewWaypoint 中出现 IndexOutOfBounds。请联系开发者。"
+editor.error.index_out_of_bounds_remove: "发生错误：removeNewWaypoint 中出现 IndexOutOfBounds。请联系开发者。"
+
+editor.material.prompt: "请在聊天中输入你想用作放塔方块的材质名称。"
+editor.material.success: "新材质设置成功。"
+editor.material.invalid: "你提供的材质无效。"
+editor.material.invalid_list: "&f可用材质列表可以在 {0} 找到"
+editor.material.invalid_list_link: "&c这里"
+editor.material.title: "在聊天中输入材质"
+editor.material.answer_first: "请先回答当前问题"

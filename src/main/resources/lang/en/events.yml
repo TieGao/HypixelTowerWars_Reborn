@@ -1,0 +1,12 @@
+# Optional replica-only map events (settings.yml -> map_events).
+# Not part of original TowerWars; see 缺口分析.md / 交接文档.md.
+events.usage: "&cUsage: /towerwars mapevent <arena> [fall]"
+events.unknown_type: "&cUnknown map event type: {0}. Available: fall"
+events.no_game: "&cThere is no running game in arena {0}."
+events.pending: "&eA map event is already pending in arena {0}."
+events.triggered: "&aTriggered map event '{0}' in {1}."
+events.no_target: "&eNo valid target for the map event (no towers and no path points)."
+# {0} = seconds until impact.
+events.fall.warning: "&cFalling block incoming: it hits your lane in {0}s!"
+# {0} = towers stunned, {1} = monsters hit.
+events.fall.impact: "&cThe falling block smashed down! Towers stunned: {0}, monsters hit: {1}."

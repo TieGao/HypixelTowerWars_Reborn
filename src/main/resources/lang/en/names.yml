@@ -1,0 +1,224 @@
+# Display names for monsters and towers (translated data from mobConfig.yml /
+# towerConfig.yml). When a key is missing the plugin falls back to the name in
+# the config file, so custom configs keep working.
+
+# ---- Monsters (29) ----
+mob.SILVERFISH.name: "Silverfish"
+mob.CHICKEN.name: "Chicken"
+mob.SHEEP.name: "Sheep"
+mob.CAVE_SPIDER.name: "Cave Spider"
+mob.ZOMBIE.name: "Zombie"
+mob.WOLF.name: "Wolf"
+mob.BLACK_SPIDER.name: "Black Spider"
+mob.LEATHER_ZOMBIE.name: "Leather Zombie"
+mob.RABBIT.name: "Rabbit"
+mob.PRIEST.name: "Priest"
+mob.ZOMBIE_PIGMAN.name: "Zombie Pigman"
+mob.WILD_CAT.name: "Wild Cat"
+mob.CREEPER.name: "Creeper"
+mob.ENDERMITE.name: "Endermite"
+mob.PIGGY_BANK.name: "Piggy Bank"
+mob.RAINBOW_SHEEP.name: "Rainbow Sheep"
+mob.SQUID.name: "Squid"
+mob.GOLD_ZOMBIE.name: "Gold Zombie"
+mob.MAD_COW.name: "Mad Cow"
+mob.SPIDER_JOCKEY.name: "Spider Jockey"
+mob.DIAMOND_ZOMBIE.name: "Diamond Zombie"
+mob.WILD_HORSE.name: "Wild Horse"
+mob.HIGH_PRIEST.name: "High Priest"
+mob.WITHER_SKELETON.name: "Wither Skeleton"
+mob.RUNNING_IRON_GOLEM.name: "Running Iron Golem"
+mob.CHARGED_CREEPER.name: "Charged Creeper"
+mob.GHAST.name: "Ghast"
+mob.DEATH_RIDER.name: "Death Rider"
+mob.MINI_ZOMBIE.name: "Mini Zombie"
+
+# ---- Monster special-skill descriptions (one list item per line) ----
+# Numbers follow the defaults in effects.yml; update these lines if those values are tuned.
+mob.ZOMBIE.skill:
+  - "Splits into 3 Mini Zombies when killed"
+mob.WOLF.skill:
+  - "33% chance to dodge area-of-effect attacks"
+mob.BLACK_SPIDER.skill:
+  - "Web stops towers within 5 blocks"
+  - "for 2 seconds"
+mob.LEATHER_ZOMBIE.skill:
+  - "Takes 25% of the damage dealt"
+  - "to other monsters within 5 blocks"
+mob.RABBIT.skill:
+  - "50% chance to dodge area-of-effect attacks"
+mob.PRIEST.skill:
+  - "Every 3 seconds, heals other monsters"
+  - "within 5 blocks for 20% of their max health"
+mob.WILD_CAT.skill:
+  - "100% chance to dodge area-of-effect attacks"
+mob.CREEPER.skill:
+  - "Explodes on death, stunning towers"
+  - "within 5 blocks for 2 seconds"
+mob.GHAST.skill:
+  - "Returns to the start after reaching the end"
+  - "and keeps moving"
+  - "Each arrival still costs the opponent 1 life"
+  - "Takes damage and negative effects for other"
+  - "monsters within 5 blocks"
+  - "Grants no kill rewards when killed"
+  - "Immune to fatigue effects"
+mob.ENDERMITE.skill:
+  - "Teleports 5 blocks forward when hit"
+mob.SQUID.skill:
+  - "Blinds towers within 5 blocks for 5 seconds"
+  - "Blinded towers have a 33% chance to miss"
+  - "each attack attempt"
+mob.GOLD_ZOMBIE.skill:
+  - "Takes 60% of the damage dealt"
+  - "to other monsters within 5 blocks"
+mob.SPIDER_JOCKEY.skill:
+  - "Web stops towers within 5 blocks"
+  - "for 2 seconds"
+mob.DIAMOND_ZOMBIE.skill:
+  - "Takes 80% of the damage dealt"
+  - "to other monsters within 5 blocks"
+mob.WILD_HORSE.skill:
+  - "Slowness effects are 50% less effective"
+mob.HIGH_PRIEST.skill:
+  - "Every 3 seconds, heals other monsters"
+  - "within 5 blocks for 40% of their max health"
+mob.CHARGED_CREEPER.skill:
+  - "Explodes on death, stunning towers"
+  - "within 8 blocks for 2 seconds"
+mob.DEATH_RIDER.skill:
+  - "Returns to the start after reaching the end"
+  - "and keeps moving"
+  - "On reaching the end: the opponent loses 2 lives"
+  - "and you gain 1 life"
+  - "Grants no kill rewards when killed"
+  - "Immune to slow, teleport and fatigue effects"
+  - "Each summon permanently adds 3% base health"
+  - "and 0.1 speed (up to 300 summons)"
+
+# ---- Towers (8) ----
+tower.ARCHER.name: "Archer"
+tower.SLIME.name: "Slime"
+tower.MAGMA.name: "Magma"
+tower.WITCH.name: "Witch"
+tower.ENDERMAN.name: "Enderman"
+tower.VILLAGER.name: "Villager"
+tower.GUARDIAN.name: "Guardian"
+tower.TESLA.name: "Tesla"
+
+# ---- Prestige names ----
+tower.ARCHER.prestige.1.name: "Archer IV - Sniper"
+tower.ARCHER.prestige.2.name: "Archer IV - Machine Gun"
+tower.SLIME.prestige.1.name: "Slime IV - Sticky Tower"
+tower.SLIME.prestige.2.name: "Slime IV - Big Slime"
+tower.MAGMA.prestige.1.name: "Magma IV - Infernal Tower"
+tower.MAGMA.prestige.2.name: "Magma IV - Volcano"
+tower.GUARDIAN.prestige.1.name: "Guardian IV - Mind Control"
+tower.GUARDIAN.prestige.2.name: "Guardian IV - Fatigue"
+tower.TESLA.prestige.1.name: "Tesla IV - Beam"
+tower.TESLA.prestige.2.name: "Tesla IV - Lightning"
+
+# ---- Tower special descriptions (one list item per line) ----
+tower.ARCHER.prestiges.1.special:
+  - "Long Range"
+  - "Focus monsters with 50% more HP in priority"
+  - "and inflict them twice the damage "
+tower.ARCHER.prestiges.2.special:
+  - "Very fast firing rate"
+
+tower.SLIME.levels.1.special:
+  - "Splash damage"
+  - "Slow down monsters for 4 seconds"
+tower.SLIME.levels.2.special:
+  - "Splash damage"
+  - "Slow down monsters for 4 seconds"
+tower.SLIME.levels.3.special:
+  - "Splash damage"
+  - "Slow down monsters for 4 seconds"
+tower.SLIME.prestiges.1.special:
+  - "Very low splash radius"
+  - "Slow down monsters for 4 seconds"
+  - "Very powerful slow"
+tower.SLIME.prestiges.2.special:
+  - "Slow down monsters for 4 seconds"
+  - "Increased splash and slow effect"
+
+tower.MAGMA.levels.1.special:
+  - "Splash damage"
+tower.MAGMA.levels.2.special:
+  - "Splash damage"
+tower.MAGMA.levels.3.special:
+  - "Splash damage"
+tower.MAGMA.prestiges.1.special:
+  - "Burn monsters for 5 seconds"
+  - "Burning monsters lose 0.5% HP per second"
+tower.MAGMA.prestiges.2.special:
+  - "Low chance to stun monsters"
+  - "Stunned monsters can't move or act"
+
+tower.WITCH.levels.1.special:
+  - "Apply weakness to monsters for 10 seconds"
+  - "Weakness lower monsters defence by 40%"
+tower.WITCH.levels.2.special:
+  - "Apply weakness to monsters for 10 seconds"
+  - "Weakness lower monsters defence by 80%"
+  - "Hit unaffected monsters in priority"
+
+tower.ENDERMAN.levels.1.special:
+  - "Teleport 1 monster back"
+  - "Long reload time"
+tower.ENDERMAN.levels.2.special:
+  - "Teleport 1 monster back"
+  - "Damage 10% of monster's current health"
+  - "Long reload time"
+
+tower.VILLAGER.levels.1.special:
+  - "Prevent nearby towers to"
+  - "be affected by bad effects"
+tower.VILLAGER.levels.2.special:
+  - "Prevent nearby towers to"
+  - "be affected by bad effects"
+  - "+10% speed for nearby towers"
+
+tower.GUARDIAN.levels.1.special:
+  - "Pierces through multiple monsters"
+  - "in line with a deadly laser"
+tower.GUARDIAN.levels.2.special:
+  - "Pierces through multiple monsters"
+  - "in line with a deadly laser"
+tower.GUARDIAN.levels.3.special:
+  - "Pierces through multiple monsters"
+  - "in line with a deadly laser"
+tower.GUARDIAN.prestiges.1.special:
+  - "30% chance of causing a nearby"
+  - "monster to walk backwards for 3 seconds"
+tower.GUARDIAN.prestiges.2.special:
+  - "Disables the special ability"
+  - "of a nearby monster for 5 seconds"
+
+tower.TESLA.levels.1.special:
+  - "Targets the monster which is"
+  - "farthest from exit until it leaves its range"
+  - "Damage increases with each attack on"
+  - "the same target up to a maximum of 200%."
+tower.TESLA.levels.2.special:
+  - "Targets the monster which is"
+  - "farthest from exit until it leaves its range"
+  - "Damage increases with each attack on"
+  - "the same target up to a maximum of 200%."
+tower.TESLA.levels.3.special:
+  - "Targets the monster which is"
+  - "farthest from exit until it leaves its range"
+  - "Damage increases with each attack on"
+  - "the same target up to a maximum of 200%."
+tower.TESLA.prestiges.1.special:
+  - "Targets the monster which is"
+  - "farthest from exit until it leaves its range"
+  - "Damage increases with each attack"
+  - "on the same target without limit."
+  - "Applies slowness."
+tower.TESLA.prestiges.2.special:
+  - "Targets the monster which is"
+  - "farthest from exit until it leaves its range"
+  - "Damage increases with each attack get"
+  - "saved between targets and can go as high as 300%."
