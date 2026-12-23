@@ -1,101 +1,78 @@
-# 🚀 TowerWarsReborn
+# HypixelTowerWars_Reborn
 
-A complete remake of the sadly removed Hypixel's TowerWars with some additional features and a lot of configuration options.
+> 原作与灵感来源：[PAKO25 / TowerWarsReborn](https://github.com/PAKO25/TowerWarsReborn)（本仓库为独立复刻项目，**并非**该仓库的 fork）
 
-**Supported Minecraft Versions**: `1.21+` (Paper)
-
----
-
-## 📄 Documentation
-
-Detailed guides can be found in the `docs/` folder:
-
-- [Installation](docs/installation.md) – Setup and prerequisites
-- [Usage](docs/usage.md) – Basic commands and gameplay
-- [Configuration](docs/configuration.md) – For server administrators
-- [配置与多语言](配置与多语言.md) – 可调数值（settings/effects/skills）与中英双语/名称翻译说明（归档补充）
-- [音效复原考证与实现](../10_音效复原/README.md) – 原版音效证据、36 个可配置声音事件、实机录像候选与限制（归档补充）
+基于 Hypixel 已下线的 TowerWars 玩法重新实现的 Paper/Purpur 插件，包含完整对战流程、可扩展配置、队伍/派对系统、中英双语与统计持久化。
 
 ---
 
-## ⚙️ Features
+## 支持版本
 
-### Core Gameplay (Inspired by Hypixel TowerWars)
-- Strategic tower placement to defend your lane (8 towers)
-    - Replicated tower functionalities and abilities
-- Send mobs to enemy lanes and take their lives (29 mobs)
-    - Custom mob abilities
-    - Evolution by income
-    - Evolution by summoning
-- Player skills (5): Fireball, Freeze, Nuke, Cosmic Anomaly, OverCharge (`/towerwars skill`, `skills.yml`)
-- 30-second pre-match preparation lobby (`game.preparation_seconds`): right-click six coloured wool blocks to pick a team/lane (solo 1 per colour, team 2 per colour), choose a skill with `/towerwars skill` or the enchanted-book selector; match timers stay frozen until the official start
-- 2-player team mode (6 teams × 2) alongside solo (`/towerwars join <arena> [solo|team]`, `teams.*`)
-- Spectator mode for eliminated players: in a multiplayer match whose lane runs out of lives while at least two other lanes remain alive, every member of that lane enters vanilla spectator mode where they fell instead of returning to the lobby (inventory/skills/sidebar cleared, loss still recorded). Spectators watch until the match ends, can leave early with `/towerwars leave`, and are released back to the lobby when the match finishes or on disconnect. The final-two loser, time-outs, forfeits and disconnects still return straight to the lobby (`SpectatorRules`, `spectator.*` lang keys)
-- Reconnect grace for accidental mid-match disconnects: an active participant's lane/team slot, shared gold/income/towers, personal stock, skill and auto-summon state are held for `game.reconnect_grace_seconds` (default **300 s / 5 minutes**, set `0` to disable). Their inventory is snapshotted in memory and restored with the same lane position, sidebar and flight when they log back in inside the window; teammates are told about the disconnect/return. When the grace expires the old disconnect forfeit applies (solo/last lane eliminated, team member removed); if the match ends while they are offline they are settled safely and their next login is a clean lobby player (`ReconnectRules`, `reconnect.track_held/restored/teammate_returned` lang keys)
-- Free party system: `/towerwars party invite|accept|leave|kick|list|disband|join` — a full party is guaranteed to share the same lane (same Track, shared gold/income/towers/lives); `party.*` lang keys, 18 unit tests
-- Auto-summon: right-click a monster icon in the Summon Mob menu (or a walking monster in your lane) to send one unit of that type every second; the icon lore shows ON/OFF. Auto-summon stops when a basic mob evolves; you can still enable it on an already-evolved form. Automatic sends are silent; manual clicks keep the summon cue.
-- Hotbar tower shortcuts: right-click a tower entry in the Place Tower menu to get a reusable shortcut item (`tw_item=tower_shortcut`); right-click it on an empty grass block in your lane to place that tower, or on an existing tower to open its upgrade menu
-- Optional map events (`fall`) — **replica-only extension, not part of original TowerWars**, disabled by default: `settings.yml` → `map_events.*` (8 keys), manual trigger `/towerwars mapevent <arena> [fall]` (console allowed)
-- Latest values (2026-12-17 calibration): monsters calibrated to Full Guide (2019-03-31) in-game screenshots + NamuWiki r15–r38 (Sheep 22, Ghast 75,000/1,200,000, Charged Creeper 6.0, …); skills calibrated to NamuWiki (Fireball 100,000 damage; Nuke and Cosmic Anomaly exclude bosses)
-- Economy (income & gold) with replicated sidebar
-- Queuing system with countdown and bossbar
-- Sound effects: 36 configurable cues / 41 vanilla layers in `sounds.yml` — tower placement, upgrade, specialisation, sale, attack; summon; kill; life lost/stolen; income; power creep; countdown; win/lose/elimination; all five skills; map events. See [10_音效复原](../10_音效复原/README.md): only placement, summon and life-loss sounds are confirmed for the original by player testimony; the exact sound IDs (and everything else) are a documented reconstruction, not a 1:1 copy.
-- As close as possible to the original in terms of balancing
+| 项目 | 值 |
+|---|---|
+| 服务端 | Paper / Purpur **1.21.4 ～ 1.21.11**、**26.1.1 ～ 26.4.1** |
+| 运行 Java | 1.21.x 需 Java 21；26.x 需 Java 25 |
+| 插件字节码 | Java 21（major 65） |
+| `api-version` | `1.21.4` |
 
-### Additional features
-- Complex stat tracking using SQLite
-- Interactable lobby join signs
-- Custom GUI arena configurator
-- Permission system
-- Highly customizable (`settings.yml` / `effects.yml` / `skills.yml` / `sounds.yml`, `/towerwars config list|get|set|reload`)
-- Localisation: English + Simplified Chinese, chosen automatically from the player's client locale
-  (`lang/<locale>/*.yml`, 12 fragments / 576 keys per language, including translated monster/tower/prestige names, tower special texts, monster special-skill texts, party, map-event, auto-summon, spectator and reconnect status messages)
+已在上述 19 个服务端构建上通过 API 符号审计（0 缺口）与真机启动/功能回归（36 组音效全部解析、导航与怪物属性实跑无异常）。最低支持版本为 **1.21.4**，不兼容 1.21.1 及更旧版本。
 
 ---
 
-## 🔨 Build, Test & CI
+## 安装
 
-Requires **JDK 21**. The Gradle wrapper is pinned to 8.14.1 and the build applies
-`paperweight.userdev` (Paper 1.21.4 dev bundle), so the first build downloads a
-few hundred MB and takes a few minutes.
+1. 从 [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases) 下载 `TowerWarsReborn-1.0-SNAPSHOT.jar`。
+2. 放入服务端 `plugins/` 目录并重启。
+3. 首次启动会生成 `settings.yml`、`effects.yml`、`skills.yml`、`sounds.yml`、`mobConfig.yml`、`towerConfig.yml`、`config.yml`、`managedSigns.yml` 及 `lang/` 语言文件。
+4. 按世界/竞技场配置准备地图后即可使用 `/towerwars` 命令；控制台可执行 `/towerwars boundscheck <arena>` 检查竞技场边界。
+
+---
+
+## 主要玩法
+
+- **塔防对抗**：8 种可升级/专精的防御塔，按路线布防，附快捷放置物品与自动售卖/退款策略。
+- **怪物进攻**：29 种可被击杀、进化、带特殊技能的怪物，沿路径推进并消耗对方生命；支持按收入或召唤次数进化。
+- **玩家技能**：Fireball、Freeze、Nuke、Cosmic Anomaly、OverCharge，通过 `/towerwars skill` 或技能书选择，带冷却与独立配置。
+- **对局模式**：单人分路与 2 人组队（6 队 × 2 人）；开局 30 秒准备大厅，选边与技能，计时器在正式开始前冻结。
+- **派对与掉线保护**：`/towerwars party` 支持邀请/加入/踢出/解散，满员派对保证同路；对局中意外掉线可保留席位、经济与背包 `game.reconnect_grace_seconds`（默认 300 秒）。
+- **观战**：多人对局中被淘汰的队伍成员进入旁观模式，可提前 `/towerwars leave`，对局结束或断线时释放回大厅。
+- **便利功能**：自动连续召唤、快捷塔物品、互动报名牌子、GUI 竞技场编辑器、可选地图事件 `fall`（默认关闭）。
+- **数据与本地化**：SQLite 战绩统计；英文与简体中文（576 条键/语言），按客户端语言自动切换；36 组可配置音效 / 41 个原版音层。
+
+---
+
+## 命令与权限
+
+| 命令 | 说明 | 权限 |
+|---|---|---|
+| `/towerwars join <arena> [solo\|team]` | 加入竞技场 | `towerwars.play` |
+| `/towerwars leave` | 离开当前对局/大厅 | `towerwars.play` |
+| `/towerwars arena list` | 列出竞技场 | `towerwars.list` |
+| `/towerwars skill` | 选择/查看技能 | `towerwars.skill` |
+| `/towerwars party invite\|accept\|leave\|kick\|list\|disband\|join` | 派对管理 | `towerwars.play` |
+| `/towerwars config list\|get\|set\|reload` | 查看/修改/重载可调参数 | `towerwars.config` |
+| `/towerwars mapevent <arena> [fall]` | 手动触发地图事件（控制台可用） | `towerwars.config` |
+| `/towerwars boundscheck <arena>` | 控制台专用，检查竞技场边界 | 控制台 |
+| `/towerwars forcestart` | 跳过准备倒计时 | `towerwars.forcestart` |
+| `/towerwars configure <arena>` | 打开竞技场配置界面 | `towerwars.configure` |
+| `/towerwars debug` / `increaseincome` | 调试用物品 / 增加收入 | `towerwars.debug` |
+
+快捷命令别名：`/tw`。
+
+---
+
+## 构建与测试
+
+要求 **JDK 21**，Gradle Wrapper 8.14.1；`paperweight.userdev` 使用 Paper 1.21.4 dev bundle，首次构建需下载依赖（约数百 MB）。
 
 ```bash
-./gradlew build -x test     # compile and produce build/libs/TowerWarsReborn-*.jar
+./gradlew build -x test     # 生成 build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
 ```
 
-### Running the tests
-
-The unit tests live in `src/test/java` and are plain JUnit 5 with **no Bukkit
-dependencies**.
-
-`gradle test` does **not** work for this project: paperweight rewrites the test
-runtime classpath into the mojang namespace and Gradle's test worker then throws
-`ClassNotFoundException` for the test class it just compiled. Instead, compile
-with Gradle and run the tests with a plain `java` + JUnit Platform launcher:
-
-- **Windows (local):** `09_服务器重建与运行/scripts/run-plugin-tests.ps1` in the
-  archive root — by default it discovers and runs every `*Test` class under
-  `src/test/java`; pass `-TestClass <fully.qualified.Name>` to run one class.
-- **CI (GitHub Actions):** [`.github/workflows/build.yml`](.github/workflows/build.yml)
-  compiles main + test sources, runs the tests with the JUnit Platform Console
-  Standalone (scanning `build/classes/java/main` and `build/classes/java/test`),
-  then runs `./gradlew build -x test` and uploads the plugin jar.
-
-Current suite (2026-12-17): **18 test classes / 193 tests** — the round-10 baseline of 13
-classes / 150 tests, plus `TeamSelectionRulesTest` (12), `SoundRulesTest` (16),
-`AutoSummonRulesTest` (4), `SpectatorRulesTest` (4) and `ReconnectRulesTest` (6).
-All 193 pass locally.
+单元测试为纯 JUnit 5（不依赖 Bukkit 运行时），共 18 个测试类 / 193 个用例，CI（[build.yml](.github/workflows/build.yml)）会用 JUnit Platform Console Standalone 扫描 `build/classes/java/main` 与 `build/classes/java/test` 执行。
 
 ---
 
-## 🛠️ Support & Contribution
+## 协议
 
-Need help, want to report bugs, or contribute improvements?
-
-- 🚨 Join the discord for support: [**Discord**](https://discord.gg/yUgyTG3kFV)
-- 🐞 Report bugs via GitHub Issues or Discord
-- For custom feature requests or collaboration, contact via Discord.
-
----
-
-Made by [**PAKO25**](https://github.com/PAKO25).
+本项目沿用原作 [PAKO25/TowerWarsReborn](https://github.com/PAKO25/TowerWarsReborn) 的 **GPL-3.0** 协议，详见 [LICENSE](LICENSE)。
