@@ -23,10 +23,28 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases) 下载 `TowerWarsReborn-1.0-SNAPSHOT.jar`。
+1. 从 [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases) 下载 `TowerWarsReborn-1.0.0.jar` 与 `TowerWars_Maps.zip`。
 2. 放入服务端 `plugins/` 目录并重启。
 3. 首次启动会生成 `settings.yml`、`effects.yml`、`skills.yml`、`sounds.yml`、`mobConfig.yml`、`towerConfig.yml`、`config.yml`、`managedSigns.yml` 及 `lang/` 语言文件。
 4. 按世界/竞技场配置准备地图后即可使用 `/towerwars` 命令；控制台可执行 `/towerwars boundscheck <arena>` 检查竞技场边界。
+
+### 地图与竞技场部署
+
+[Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases) 中的 `TowerWars_Maps.zip` 收录了原版 `Battlehold`、`Imperial`、`Pretorium`、`Twister` 四张地图的世界文件夹，并为前三张提供了现成的竞技场配置。
+
+1. 关闭服务端。
+2. 在服务端根目录按地图名建文件夹（如 `Battlehold/`），将 `maps/Battlehold.zip` **解压到该文件夹内**，使 `Battlehold/level.dat` 存在。
+3. 把对应的 `arenas/arena_<name>.yml` 复制到 `plugins/TowerWarsReborn/`（可按需改名为竞技场名，如 `arena1.yml`）。
+4. 在 `plugins/TowerWarsReborn/config.yml` 的 `arenas:` 下加入该竞技场名，例如：
+
+   ```yaml
+   arenas:
+     - "arena_battlehold"
+   ```
+
+   确保竞技场 yml 里的 `worldName` 与第 2 步的文件夹名一致。
+5. 启动服务端；插件会自动加载所有 `worldName` 指向的世界（控制台出现 `Loaded arena world ...`）。也可以把 `server.properties` 的 `level-name` 设为地图文件夹名，由服务端直接加载。
+6. 使用 `/towerwars join <arena>` 加入；控制台 `/towerwars boundscheck <arena>` 可校验边界。Twister 暂无现成竞技场配置，可用 `/towerwars configure <arena>` 在游戏内创建。
 
 ---
 
@@ -68,7 +86,7 @@
 要求 **JDK 21**，Gradle Wrapper 8.14.1；`paperweight.userdev` 使用 Paper 1.21.4 dev bundle，首次构建需下载依赖（约数百 MB）。
 
 ```bash
-./gradlew build -x test     # 生成 build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
+./gradlew build -x test     # 生成 build/libs/TowerWarsReborn-1.0.0.jar
 ```
 
 单元测试为纯 JUnit 5（不依赖 Bukkit 运行时），CI（[build.yml](.github/workflows/build.yml)）会用 JUnit Platform Console Standalone 扫描 `build/classes/java/main` 与 `build/classes/java/test` 执行。

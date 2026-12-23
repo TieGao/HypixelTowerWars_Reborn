@@ -23,10 +23,28 @@ Minimum supported version is **1.21.4**; 1.21.1 and older are not supported.
 
 ## Installation
 
-1. Download `TowerWarsReborn-1.0-SNAPSHOT.jar` from [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases).
+1. Download `TowerWarsReborn-1.0.0.jar` and `TowerWars_Maps.zip` from [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases).
 2. Place it in the server's `plugins/` directory and restart.
 3. On first start the plugin generates `settings.yml`, `effects.yml`, `skills.yml`, `sounds.yml`, `mobConfig.yml`, `towerConfig.yml`, `config.yml`, `managedSigns.yml`, and the `lang/` locale files.
 4. Prepare your arena worlds, then use `/towerwars`. From the console, `/towerwars boundscheck <arena>` reports an arena's bounds.
+
+### Maps & arena deployment
+
+`TowerWars_Maps.zip` in the [Releases](https://github.com/TieGao/HypixelTowerWars_Reborn/releases) bundles the captured `Battlehold`, `Imperial`, `Pretorium` and `Twister` world folders plus ready-made arena configs for the first three.
+
+1. Stop the server.
+2. For each map, create a folder named after the map in the server root (e.g. `Battlehold/`) and unzip `maps/Battlehold.zip` **into** that folder, so `Battlehold/level.dat` exists.
+3. Copy the matching `arenas/arena_<name>.yml` into `plugins/TowerWarsReborn/` (you may rename it to the arena name you want, e.g. `arena1.yml`).
+4. Add that arena name to `plugins/TowerWarsReborn/config.yml` under `arenas:`, e.g.:
+
+   ```yaml
+   arenas:
+     - "arena_battlehold"
+   ```
+
+   Ensure `worldName` in the arena yml matches the folder name from step 2.
+5. Start the server. Every arena world referenced by `worldName` is loaded automatically (look for `Loaded arena world ...` in the console). Alternatively, set `level-name` in `server.properties` to a map folder name so the server loads it directly.
+6. Join with `/towerwars join <arena>`; `/towerwars boundscheck <arena>` from the console verifies the bounds. Twister has no prebuilt arena yml — create one with `/towerwars configure <arena>` in-game.
 
 ---
 
@@ -68,7 +86,7 @@ Command alias: `/tw`.
 Requires **JDK 21** and Gradle Wrapper 8.14.1; `paperweight.userdev` uses the Paper 1.21.4 dev bundle, so the first build downloads a few hundred MB of dependencies.
 
 ```bash
-./gradlew build -x test     # produce build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
+./gradlew build -x test     # produce build/libs/TowerWarsReborn-1.0.0.jar
 ```
 
 Unit tests are plain JUnit 5 with no Bukkit runtime dependency. CI ([build.yml](.github/workflows/build.yml)) runs them via the JUnit Platform Console Standalone over `build/classes/java/main` and `build/classes/java/test`.
