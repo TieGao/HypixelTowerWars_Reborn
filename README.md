@@ -17,7 +17,7 @@ A reimplementation of Hypixel's removed TowerWars minigame as a Paper/Purpur plu
 | Plugin bytecode | Java 21 (major 65) |
 | `api-version` | `1.21.4` |
 
-Verified on 19 server builds via bytecode symbol analysis (0 missing API symbols) and real-server startup/functional checks (all 36 sound cues resolve; NMS navigation and mob attributes exercised without errors). Minimum supported version is **1.21.4**; 1.21.1 and older are not supported.
+Minimum supported version is **1.21.4**; 1.21.1 and older are not supported.
 
 ---
 
@@ -71,7 +71,7 @@ Requires **JDK 21** and Gradle Wrapper 8.14.1; `paperweight.userdev` uses the Pa
 ./gradlew build -x test     # produce build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
 ```
 
-Unit tests are plain JUnit 5 with no Bukkit runtime dependency: 18 test classes / 193 tests. CI ([build.yml](.github/workflows/build.yml)) runs them via the JUnit Platform Console Standalone over `build/classes/java/main` and `build/classes/java/test`.
+Unit tests are plain JUnit 5 with no Bukkit runtime dependency. CI ([build.yml](.github/workflows/build.yml)) runs them via the JUnit Platform Console Standalone over `build/classes/java/main` and `build/classes/java/test`.
 
 ---
 

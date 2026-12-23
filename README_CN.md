@@ -17,7 +17,7 @@
 | 插件字节码 | Java 21（major 65） |
 | `api-version` | `1.21.4` |
 
-已在上述 19 个服务端构建上通过 API 符号审计（0 缺口）与真机启动/功能回归（36 组音效全部解析、导航与怪物属性实跑无异常）。最低支持版本为 **1.21.4**，不兼容 1.21.1 及更旧版本。
+最低支持版本为 **1.21.4**，不兼容 1.21.1 及更旧版本。
 
 ---
 
@@ -71,7 +71,7 @@
 ./gradlew build -x test     # 生成 build/libs/TowerWarsReborn-1.0-SNAPSHOT.jar
 ```
 
-单元测试为纯 JUnit 5（不依赖 Bukkit 运行时），共 18 个测试类 / 193 个用例，CI（[build.yml](.github/workflows/build.yml)）会用 JUnit Platform Console Standalone 扫描 `build/classes/java/main` 与 `build/classes/java/test` 执行。
+单元测试为纯 JUnit 5（不依赖 Bukkit 运行时），CI（[build.yml](.github/workflows/build.yml)）会用 JUnit Platform Console Standalone 扫描 `build/classes/java/main` 与 `build/classes/java/test` 执行。
 
 ---
 
