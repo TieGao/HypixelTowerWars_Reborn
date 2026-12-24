@@ -44,7 +44,7 @@
 
    确保竞技场 yml 里的 `worldName` 与第 2 步的文件夹名一致。
 5. 启动服务端；插件会自动加载所有 `worldName` 指向的世界（控制台出现 `Loaded arena world ...`）。也可以把 `server.properties` 的 `level-name` 设为地图文件夹名，由服务端直接加载。
-6. 使用 `/towerwars join <arena>` 加入；控制台 `/towerwars boundscheck <arena>` 可校验边界。Twister 暂无现成竞技场配置，可用 `/towerwars configure <arena>` 在游戏内创建。
+6. 使用 `/towerwars join <arena>` 加入；控制台 `/towerwars boundscheck <arena>` 可校验边界。Twister 暂无现成竞技场配置，可用 `/towerwars arena configure <arena>` 在游戏内创建。
 
 ---
 
@@ -74,7 +74,7 @@
 | `/towerwars mapevent <arena> [fall]` | 手动触发地图事件（控制台可用） | `towerwars.config` |
 | `/towerwars boundscheck <arena>` | 控制台专用，检查竞技场边界 | 控制台 |
 | `/towerwars forcestart` | 跳过准备倒计时 | `towerwars.forcestart` |
-| `/towerwars configure <arena>` | 打开竞技场配置界面 | `towerwars.configure` |
+| `/towerwars arena configure <arena>` | 打开竞技场配置界面 | `towerwars.configure` |
 | `/towerwars debug` / `increaseincome` | 调试用物品 / 增加收入 | `towerwars.debug` |
 
 快捷命令别名：`/tw`。

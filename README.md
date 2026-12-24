@@ -44,7 +44,7 @@ Minimum supported version is **1.21.4**; 1.21.1 and older are not supported.
 
    Ensure `worldName` in the arena yml matches the folder name from step 2.
 5. Start the server. Every arena world referenced by `worldName` is loaded automatically (look for `Loaded arena world ...` in the console). Alternatively, set `level-name` in `server.properties` to a map folder name so the server loads it directly.
-6. Join with `/towerwars join <arena>`; `/towerwars boundscheck <arena>` from the console verifies the bounds. Twister has no prebuilt arena yml — create one with `/towerwars configure <arena>` in-game.
+6. Join with `/towerwars join <arena>`; `/towerwars boundscheck <arena>` from the console verifies the bounds. Twister has no prebuilt arena yml — create one with `/towerwars arena configure <arena>` in-game.
 
 ---
 
@@ -74,7 +74,7 @@ Minimum supported version is **1.21.4**; 1.21.1 and older are not supported.
 | `/towerwars mapevent <arena> [fall]` | Trigger a map event (console allowed) | `towerwars.config` |
 | `/towerwars boundscheck <arena>` | Console-only arena bounds diagnostic | Console |
 | `/towerwars forcestart` | Skip the preparation countdown | `towerwars.forcestart` |
-| `/towerwars configure <arena>` | Open the GUI arena configurator | `towerwars.configure` |
+| `/towerwars arena configure <arena>` | Open the GUI arena configurator | `towerwars.configure` |
 | `/towerwars debug` / `increaseincome` | Debug stick / grant income | `towerwars.debug` |
 
 Command alias: `/tw`.

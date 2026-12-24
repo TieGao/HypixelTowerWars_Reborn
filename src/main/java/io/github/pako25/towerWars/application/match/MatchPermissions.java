@@ -1,5 +1,6 @@
 package io.github.pako25.towerWars.application.match;
 
+import io.github.pako25.towerWars.application.command.CommandPermissions;
 import io.github.pako25.towerWars.domain.match.JoinSource;
 
 import java.util.List;
@@ -16,19 +17,18 @@ import java.util.function.Predicate;
  */
 public final class MatchPermissions {
 
-    public static final String PLAY = "towerwars.play";
-    public static final String SKILL = "towerwars.skill";
-    public static final String FORCE_START = "towerwars.forcestart";
-    public static final String LIST = "towerwars.list";
-    public static final String CONFIGURE = "towerwars.configure";
-    public static final String DEBUG = "towerwars.debug";
-    public static final String PLACE_SIGN = "towerwars.placesign";
-    public static final String USE_SIGN = "towerwars.usesign";
-    public static final String CONFIG = "towerwars.config";
+    public static final String PLAY = CommandPermissions.PLAY;
+    public static final String SKILL = CommandPermissions.SKILL;
+    public static final String FORCE_START = CommandPermissions.FORCE_START;
+    public static final String LIST = CommandPermissions.LIST;
+    public static final String CONFIGURE = CommandPermissions.CONFIGURE;
+    public static final String DEBUG = CommandPermissions.DEBUG;
+    public static final String PLACE_SIGN = CommandPermissions.PLACE_SIGN;
+    public static final String USE_SIGN = CommandPermissions.USE_SIGN;
+    public static final String CONFIG = CommandPermissions.CONFIG;
 
     /** All permissions declared in {@code plugin.yml}. */
-    public static final List<String> ALL = List.of(
-            PLAY, SKILL, FORCE_START, LIST, CONFIGURE, DEBUG, PLACE_SIGN, USE_SIGN, CONFIG);
+    public static final List<String> ALL = CommandPermissions.ALL;
 
     private MatchPermissions() {
     }

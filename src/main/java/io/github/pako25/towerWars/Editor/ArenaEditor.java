@@ -359,31 +359,29 @@ public class ArenaEditor {
                 config = CustomConfig.getCustomConfig(arenaName);
             }
             FileConfiguration cfg = config.getCustomFile();
-            cfg.set("worldName", worldName);
-
+            // P1-09: build one candidate document, run the shared geometry
+            // validator (used by Track and the pure domain model), and write the
+            // canonical result. Per-lane sections are preserved from the existing
+            // file so editing a mirrored map never appears to save but gets ignored.
+            Map<String, Object> candidate = new LinkedHashMap<>();
+            for (String key : cfg.getKeys(false)) {
+                if (!"config-version".equals(key)) candidate.put(key, cfg.get(key));
+            }
+            candidate.put("enabled", enabled);
+            candidate.put("worldName", worldName);
+            candidate.put("lobbyLocation", lobbySpawn == null ? null
+                    : List.of(lobbySpawn.getBlockX(), lobbySpawn.getBlockY(), lobbySpawn.getBlockZ()));
             List<List<Integer>> trackSpawnsFormattedList = new ArrayList<>();
             for (Location trackSpawn : trackSpawns) {
                 trackSpawnsFormattedList.add(List.of(trackSpawn.getBlockX(), trackSpawn.getBlockY(), trackSpawn.getBlockZ()));
             }
-            cfg.set("trackSpawns", trackSpawnsFormattedList);
-
+            candidate.put("trackSpawns", trackSpawnsFormattedList);
             List<List<Integer>> trackBoundsFormattedList = new ArrayList<>();
             for (Vector trackBound : trackBounds) {
                 if (trackBound == null) continue;
                 trackBoundsFormattedList.add(List.of(trackBound.getBlockX(), trackBound.getBlockY(), trackBound.getBlockZ()));
             }
-            cfg.set("trackBounds", trackBoundsFormattedList);
-
-            // The editor only ever edits the single shared rectangle. When an arena was
-            // authored with per-lane bounds (generated offline, e.g. by
-            // tools/build_real_arena.py for mirrored maps), saving from the editor must
-            // not silently drop that section -- Track prefers trackBoundsPerLane, so
-            // removing it would quietly move every lane's tower area.
-            if (cfg.getList("trackBoundsPerLane") != null) {
-                plugin.getLogger().info("Keeping existing trackBoundsPerLane in " + config.getCustomFile().getName()
-                        + "; the editor only edits the shared trackBounds.");
-            }
-
+            candidate.put("trackBounds", trackBoundsFormattedList);
             List<List<List<Integer>>> pathsFormattedList = new ArrayList<>();
             for (ArrayList<Vector> path : paths) {
                 List<List<Integer>> pathFormattedList = new ArrayList<>();
@@ -392,32 +390,30 @@ public class ArenaEditor {
                 }
                 pathsFormattedList.add(pathFormattedList);
             }
-            cfg.set("paths", pathsFormattedList);
+            candidate.put("paths", pathsFormattedList);
+            candidate.put("towerPlaceMaterial", towerPlaceMaterial == null ? null : towerPlaceMaterial.name());
 
-            // Same rule as trackBoundsPerLane above: per-lane paths are generated
-            // offline for mirrored/rotated maps and Track prefers them over the
-            // shared list. The editor only edits the shared paths, so it must leave
-            // pathsPerLane in place and say so instead of appearing to "not save".
-            if (cfg.getList("pathsPerLane") != null) {
-                plugin.getLogger().info("Keeping existing pathsPerLane in " + config.getCustomFile().getName()
+            io.github.pako25.towerWars.domain.arena.ValidationResult validation =
+                    io.github.pako25.towerWars.domain.arena.ArenaGeometryValidator.validateYamlMap(arenaName, candidate);
+            if (!validation.isValid()) {
+                plugin.getLogger().warning("Arena '" + arenaName + "' failed shared geometry validation: "
+                        + validation.joinedErrors("; "));
+                return false;
+            }
+            io.github.pako25.towerWars.domain.arena.ArenaDefinition definition =
+                    io.github.pako25.towerWars.domain.arena.ArenaDefinition.fromYamlMap(arenaName, candidate);
+            Map<String, Object> canonical = definition.toYamlMap();
+            for (String key : io.github.pako25.towerWars.domain.arena.ArenaGeometryValidator.KNOWN_KEYS) {
+                cfg.set(key, canonical.get(key));
+            }
+            if (definition.hasPerLaneBounds()) {
+                plugin.getLogger().info("Keeping existing trackBoundsPerLane in " + cfg.getName()
+                        + "; the editor only edits the shared trackBounds.");
+            }
+            if (definition.hasPerLanePaths()) {
+                plugin.getLogger().info("Keeping existing pathsPerLane in " + cfg.getName()
                         + "; the editor only edits shared paths, pathsPerLane stays unchanged.");
             }
-
-            if (lobbySpawn == null) {
-                cfg.set("lobbyLocation", null);
-            } else {
-                List<Integer> lobbySpawnList = new ArrayList<>(List.of(lobbySpawn.getBlockX(), lobbySpawn.getBlockY(), lobbySpawn.getBlockZ()));
-                cfg.set("lobbyLocation", lobbySpawnList);
-            }
-
-            if (towerPlaceMaterial == null) {
-                cfg.set("towerPlaceMaterial", null);
-            } else {
-                cfg.set("towerPlaceMaterial", towerPlaceMaterial.name());
-            }
-
-            cfg.set("enabled", enabled);
-
             config.save();
         } catch (RuntimeException e) {
             plugin.getLogger().severe("Could not save arena '" + arenaName + "': " + e.getMessage());

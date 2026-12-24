@@ -21,7 +21,7 @@ permissions:
     description: Allows someone to see all arenas using /towerwars arena list
     default: true
   towerwars.configure:
-    description: Allows someone to configure arenas and add new ones using /towerwars configure <arena>
+    description: Allows someone to configure arenas and add new ones using /towerwars arena configure <arena>
     default: op
   towerwars.debug:
     description: A permission used for debugging by the developer (/towerwars debug & /towerwars increaseincome)

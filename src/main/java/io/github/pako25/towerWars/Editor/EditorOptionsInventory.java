@@ -2,6 +2,9 @@ package io.github.pako25.towerWars.Editor;
 
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.presentation.menu.Menu;
+import io.github.pako25.towerWars.presentation.menu.MenuClickContext;
+import io.github.pako25.towerWars.util.PdcKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -15,7 +18,6 @@ import org.bukkit.conversations.Prompt;
 import org.bukkit.conversations.StringPrompt;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -26,8 +28,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.UUID;
 
-public class EditorOptionsInventory implements InventoryHolder {
+public class EditorOptionsInventory implements Menu {
 
     private static final String MATERIAL_LIST_URL = "https://hub.spigotmc.org/javadocs/spigot/org/bukkit/Material.html";
     private static final int INVENTORY_SIZE = 45;
@@ -43,17 +46,23 @@ public class EditorOptionsInventory implements InventoryHolder {
     private final TWPlayer twPlayer;
     private final JavaPlugin plugin;
     private final ArenaEditor arenaEditor;
+    private final UUID ownerUuid;
 
     public EditorOptionsInventory(JavaPlugin plugin, TWPlayer twPlayer, ArenaEditor arenaEditor) {
         this.arenaEditor = arenaEditor;
         this.twPlayer = twPlayer;
         this.plugin = plugin;
+        this.ownerUuid = twPlayer.getPlayer().getUniqueId();
         this.inventory = plugin.getServer().createInventory(this, INVENTORY_SIZE,
                 Lang.c(twPlayer.getPlayer(), "editor.item.options.name"));
         loadInventory();
     }
 
-    private void loadInventory() {
+    private ItemStack tag(ItemStack item, String action) {
+        return PdcKeys.Storage.tag(item, plugin, action, ownerUuid, getMenuId());
+    }
+
+    public void loadInventory() {
         Player player = twPlayer.getPlayer();
 
         //WORLD NAME
@@ -74,6 +83,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         worldNameItemMeta.lore(worldNameLoreComponents);
         worldNameItem.setItemMeta(worldNameItemMeta);
+        tag(worldNameItem, PdcKeys.ACTION_EDITOR_WORLD_NAME);
         inventory.setItem(SLOT_WORLD_NAME, worldNameItem);
 
         //TRACK SPAWNS
@@ -96,6 +106,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         trackSpawnsItemMeta.lore(trackSpawnsLoreComponents);
         trackSpawnsItem.setItemMeta(trackSpawnsItemMeta);
+        tag(trackSpawnsItem, PdcKeys.ACTION_EDITOR_TRACK_SPAWNS);
         inventory.setItem(SLOT_TRACK_SPAWNS, trackSpawnsItem);
 
         //TRACK BOUNDS
@@ -131,6 +142,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         trackBoundsItemMeta.lore(trackBoundsLoreComponents);
         trackBoundsItem.setItemMeta(trackBoundsItemMeta);
+        tag(trackBoundsItem, PdcKeys.ACTION_EDITOR_TRACK_BOUNDS);
         inventory.setItem(SLOT_TRACK_BOUNDS, trackBoundsItem);
 
         //TRACK PATHS
@@ -162,6 +174,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         trackPathsItemMeta.lore(trackPathsLoreComponents);
         trackPathsItem.setItemMeta(trackPathsItemMeta);
+        tag(trackPathsItem, PdcKeys.ACTION_EDITOR_TRACK_PATHS);
         inventory.setItem(SLOT_TRACK_PATHS, trackPathsItem);
 
         //ENABLED
@@ -172,6 +185,9 @@ public class EditorOptionsInventory implements InventoryHolder {
                 ? "editor.options.enabled.lore_enabled"
                 : "editor.options.enabled.lore_disabled")));
         trackEnabledItem.setItemMeta(trackEnabledItemMeta);
+        tag(trackEnabledItem, PdcKeys.ACTION_EDITOR_SET_ENABLED);
+        PdcKeys.Storage.writeItemString(trackEnabledItem, plugin, PdcKeys.EDITOR_VALUE,
+                String.valueOf(!arenaEditor.isArenaEnabled()));
         inventory.setItem(SLOT_ENABLED, trackEnabledItem);
 
         //LOBBY SPAWN
@@ -188,6 +204,7 @@ public class EditorOptionsInventory implements InventoryHolder {
                         : Lang.c(player, "editor.options.lobby_spawn.location_unset")
         ));
         arenaLobbySpawnItem.setItemMeta(arenaLobbySpawnItemMeta);
+        tag(arenaLobbySpawnItem, PdcKeys.ACTION_EDITOR_LOBBY_SPAWN);
         inventory.setItem(SLOT_LOBBY_SPAWN, arenaLobbySpawnItem);
 
         //TOWER BLOCK
@@ -205,6 +222,7 @@ public class EditorOptionsInventory implements InventoryHolder {
         towerBlockLoreComponents.addAll(Lang.list(player, "editor.options.tower_block.description"));
         towerBlockItemMeta.lore(towerBlockLoreComponents);
         towerBlockItem.setItemMeta(towerBlockItemMeta);
+        tag(towerBlockItem, PdcKeys.ACTION_EDITOR_TOWER_BLOCK);
         inventory.setItem(SLOT_TOWER_BLOCK, towerBlockItem);
     }
 
@@ -213,13 +231,36 @@ public class EditorOptionsInventory implements InventoryHolder {
         return inventory;
     }
 
-    public void itemClick(ItemStack item, boolean isLeftClick, boolean isRightClick) {
+    @Override
+    public @NotNull UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    @Override
+    public @NotNull JavaPlugin getPlugin() {
+        return plugin;
+    }
+
+    @Override
+    public @NotNull String getMenuId() {
+        return PdcKeys.MENU_EDITOR_OPTIONS;
+    }
+
+    @Override
+    public void onClick(@NotNull MenuClickContext context) {
+        itemClick(context.getClickedItem(), context.isLeftClick(), context.isRightClick());
+    }
+
+    public void itemClick(@Nullable ItemStack item, boolean isLeftClick, boolean isRightClick) {
+        if (item == null || item.getType() == Material.AIR) return;
         Player player = twPlayer.getPlayer();
-        switch (item.getType()) {
-            case OAK_SIGN:
-                arenaEditor.setWorldName(player.getWorld().getName());
-                break;
-            case GOLD_BLOCK:
+        String action = PdcKeys.Storage.readAction(item, plugin);
+        if (action == null) action = legacyActionFor(item.getType());
+        if (action == null) return;
+
+        switch (action) {
+            case PdcKeys.ACTION_EDITOR_WORLD_NAME -> arenaEditor.setWorldName(player.getWorld().getName());
+            case PdcKeys.ACTION_EDITOR_TRACK_SPAWNS -> {
                 if (isRightClick) {
                     if (arenaEditor.getTrackSpawns().isEmpty()) {
                         player.sendMessage(Lang.c(player, "editor.track_spawns.none_left"));
@@ -238,8 +279,8 @@ public class EditorOptionsInventory implements InventoryHolder {
                     arenaEditor.giveDefaultInventory();
                     player.getInventory().addItem(trackSpawnStick);
                 }
-                break;
-            case OAK_FENCE:
+            }
+            case PdcKeys.ACTION_EDITOR_TRACK_BOUNDS -> {
                 if (isRightClick) {
                     if (arenaEditor.getTrackBoundsLength() == 0) {
                         player.sendMessage(Lang.c(player, "editor.track_bounds.none_left"));
@@ -265,8 +306,8 @@ public class EditorOptionsInventory implements InventoryHolder {
                     arenaEditor.giveDefaultInventory();
                     player.getInventory().addItem(trackBoundsFence);
                 }
-                break;
-            case RAIL:
+            }
+            case PdcKeys.ACTION_EDITOR_TRACK_PATHS -> {
                 if (isRightClick) {
                     arenaEditor.getPaths().add(new ArrayList<>());
                 }
@@ -290,14 +331,14 @@ public class EditorOptionsInventory implements InventoryHolder {
                     ItemMeta repeaterMeta = repeater.getItemMeta();
                     repeaterMeta.displayName(Lang.c(player, "editor.item.path_selection.name"));
                     List<Component> repeaterMetaLoreComponents = new ArrayList<>(Lang.list(player, "editor.item.path_selection.lore"));
-                    int pathCount = 0;
+                    int pathIndex = 0;
                     for (List<Vector> path : arenaEditor.getPaths()) {
-                        NamedTextColor pathColorInLore = pathCount == arenaEditor.getSelectedPathIndex() ? NamedTextColor.YELLOW : NamedTextColor.GRAY;
+                        NamedTextColor pathColorInLore = pathIndex == arenaEditor.getSelectedPathIndex() ? NamedTextColor.YELLOW : NamedTextColor.GRAY;
                         repeaterMetaLoreComponents.add(Lang.c(player,
-                                pathCount == arenaEditor.getSelectedPathIndex() ? "editor.path.entry_selected" : "editor.path.entry",
-                                Component.text(pathCount, pathColorInLore),
+                                pathIndex == arenaEditor.getSelectedPathIndex() ? "editor.path.entry_selected" : "editor.path.entry",
+                                Component.text(pathIndex, pathColorInLore),
                                 Component.text(path.size(), pathColorInLore)));
-                        pathCount++;
+                        pathIndex++;
                     }
                     repeaterMeta.lore(repeaterMetaLoreComponents);
                     repeater.setItemMeta(repeaterMeta);
@@ -306,59 +347,76 @@ public class EditorOptionsInventory implements InventoryHolder {
                     player.getInventory().addItem(rail);
                     player.getInventory().addItem(repeater);
                 }
-                break;
-            case GREEN_WOOL:
-                arenaEditor.setEnabled(false);
-                break;
-            case RED_WOOL:
-                arenaEditor.setEnabled(true);
-                break;
-            case GLASS:
-                arenaEditor.setLobbySpawn(player.getLocation());
-                break;
-            case COBBLESTONE:
-                StringPrompt prompt = new StringPrompt() {
-                    @Override
-                    public @NotNull String getPromptText(@NotNull ConversationContext context) {
-                        return Lang.legacy(player, "editor.material.prompt");
-                    }
-
-                    @Override
-                    public @Nullable Prompt acceptInput(@NotNull ConversationContext context, @Nullable String input) {
-                        try {
-                            if (input == null) throw new IllegalArgumentException();
-                            Material newMaterial = Material.matchMaterial(input, false);
-                            if (newMaterial == null || !newMaterial.isBlock()) throw new IllegalArgumentException();
-                            arenaEditor.setTowerPlaceMaterial(newMaterial);
-                            player.sendMessage(Lang.c(player, "editor.material.success"));
-                        } catch (IllegalArgumentException e) {
-                            player.sendMessage(Lang.c(player, "editor.material.invalid"));
-                            Component materialLink = Lang.c(player, "editor.material.invalid_list_link")
-                                    .clickEvent(ClickEvent.openUrl(MATERIAL_LIST_URL))
-                                    .hoverEvent(HoverEvent.showText(Component.text(MATERIAL_LIST_URL)));
-                            player.sendMessage(Lang.c(player, "editor.material.invalid_list", materialLink));
-                        }
-                        arenaEditor.endMaterialPromptAndUnfreeze();
-                        return END_OF_CONVERSATION;
-                    }
-                };
-                Conversation conversation = new Conversation(plugin, player, prompt);
-                // Also fires for /quit, plugin disable and any other abandonment;
-                // normal completion is handled by acceptInput above. The guard in
-                // endMaterialPromptAndUnfreeze() makes the second call a no-op.
-                conversation.addConversationAbandonedListener(event -> arenaEditor.endMaterialPromptAndUnfreeze());
-                arenaEditor.beginMaterialPrompt(conversation);
-                if (!player.beginConversation(conversation)) {
-                    arenaEditor.endMaterialPrompt();
-                    player.sendMessage(Lang.c(player, "common.error"));
-                    break;
-                }
-                player.closeInventory();
-                player.showTitle(Title.title(Lang.c(player, "editor.material.title"), Component.empty(), Title.DEFAULT_TIMES));
-                twPlayer.freeze();
-                break;
+            }
+            case PdcKeys.ACTION_EDITOR_SET_ENABLED -> {
+                String rawValue = PdcKeys.Storage.readItemString(item, plugin, PdcKeys.EDITOR_VALUE);
+                boolean enable = rawValue != null
+                        ? Boolean.parseBoolean(rawValue)
+                        : !arenaEditor.isArenaEnabled();
+                arenaEditor.setEnabled(enable);
+            }
+            case PdcKeys.ACTION_EDITOR_LOBBY_SPAWN -> arenaEditor.setLobbySpawn(player.getLocation());
+            case PdcKeys.ACTION_EDITOR_TOWER_BLOCK -> startMaterialPrompt(player);
+            default -> {
+            }
         }
         inventory.clear();
         loadInventory();
+    }
+
+    /** Material-based fallback for untagged items left over from older versions. */
+    private static String legacyActionFor(Material material) {
+        return switch (material) {
+            case OAK_SIGN -> PdcKeys.ACTION_EDITOR_WORLD_NAME;
+            case GOLD_BLOCK -> PdcKeys.ACTION_EDITOR_TRACK_SPAWNS;
+            case OAK_FENCE -> PdcKeys.ACTION_EDITOR_TRACK_BOUNDS;
+            case RAIL -> PdcKeys.ACTION_EDITOR_TRACK_PATHS;
+            case GREEN_WOOL, RED_WOOL -> PdcKeys.ACTION_EDITOR_SET_ENABLED;
+            case GLASS -> PdcKeys.ACTION_EDITOR_LOBBY_SPAWN;
+            case COBBLESTONE -> PdcKeys.ACTION_EDITOR_TOWER_BLOCK;
+            default -> null;
+        };
+    }
+
+    private void startMaterialPrompt(Player player) {
+        StringPrompt prompt = new StringPrompt() {
+            @Override
+            public @NotNull String getPromptText(@NotNull ConversationContext context) {
+                return Lang.legacy(player, "editor.material.prompt");
+            }
+
+            @Override
+            public @Nullable Prompt acceptInput(@NotNull ConversationContext context, @Nullable String input) {
+                try {
+                    if (input == null) throw new IllegalArgumentException();
+                    Material newMaterial = Material.matchMaterial(input, false);
+                    if (newMaterial == null || !newMaterial.isBlock()) throw new IllegalArgumentException();
+                    arenaEditor.setTowerPlaceMaterial(newMaterial);
+                    player.sendMessage(Lang.c(player, "editor.material.success"));
+                } catch (IllegalArgumentException e) {
+                    player.sendMessage(Lang.c(player, "editor.material.invalid"));
+                    Component materialLink = Lang.c(player, "editor.material.invalid_list_link")
+                            .clickEvent(ClickEvent.openUrl(MATERIAL_LIST_URL))
+                            .hoverEvent(HoverEvent.showText(Component.text(MATERIAL_LIST_URL)));
+                    player.sendMessage(Lang.c(player, "editor.material.invalid_list", materialLink));
+                }
+                arenaEditor.endMaterialPromptAndUnfreeze();
+                return END_OF_CONVERSATION;
+            }
+        };
+        Conversation conversation = new Conversation(plugin, player, prompt);
+        // Also fires for /quit, plugin disable and any other abandonment;
+        // normal completion is handled by acceptInput above. The guard in
+        // endMaterialPromptAndUnfreeze() makes the second call a no-op.
+        conversation.addConversationAbandonedListener(event -> arenaEditor.endMaterialPromptAndUnfreeze());
+        arenaEditor.beginMaterialPrompt(conversation);
+        if (!player.beginConversation(conversation)) {
+            arenaEditor.endMaterialPrompt();
+            player.sendMessage(Lang.c(player, "common.error"));
+            return;
+        }
+        player.closeInventory();
+        player.showTitle(Title.title(Lang.c(player, "editor.material.title"), Component.empty(), Title.DEFAULT_TIMES));
+        twPlayer.freeze();
     }
 }

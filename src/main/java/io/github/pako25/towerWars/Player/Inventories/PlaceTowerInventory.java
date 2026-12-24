@@ -5,46 +5,62 @@ import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.TowerType;
 import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.presentation.menu.MenuClickContext;
+import io.github.pako25.towerWars.presentation.menu.PaginatedMenu;
 import io.github.pako25.towerWars.util.ItemIdentity;
+import io.github.pako25.towerWars.util.PdcKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
-public class PlaceTowerInventory implements InventoryHolder {
+/**
+ * Paginated tower shop. Each tower occupies one vertical column of up to five
+ * icons (levels I-III and prestiges 1-2), so 9 towers fit on a page of 45
+ * content slots and the 10th tower starts cleanly on page 2.
+ */
+public class PlaceTowerInventory extends PaginatedMenu {
+
+    private static final int ROWS_PER_TOWER = 5;
 
     private final Inventory inventory;
     private final TWPlayer twPlayer;
     private final JavaPlugin plugin;
+    private final UUID ownerUuid;
 
     public PlaceTowerInventory(JavaPlugin plugin, TWPlayer twPlayer) {
         this.twPlayer = twPlayer;
         this.plugin = plugin;
-        this.inventory = plugin.getServer().createInventory(this, 54,
+        this.ownerUuid = twPlayer.getPlayer().getUniqueId();
+        this.inventory = plugin.getServer().createInventory(this, INVENTORY_SIZE,
                 Lang.c(twPlayer.getPlayer(), "inv.place.title"));
     }
 
+    @Override
     public void loadInventory() {
         // Read the live config object on every open: CustomConfig.setup()
         // replaces its FileConfiguration instance on reload, so caching this in
         // the inventory would keep showing stale prices after /config reload.
         FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
-        int i = 0;
+        if (cfg == null || twPlayer.getTrack() == null) return;
+        List<List<ItemStack>> columns = new ArrayList<>();
+
         for (String key : cfg.getKeys(false)) {
             String type = cfg.getString(key + ".type");
+            if (type == null) continue;
+            List<ItemStack> column = new ArrayList<>();
             if (type.equals("normal")) {
                 Material levelsMaterial = Material.valueOf(cfg.getString(key + ".shop_material"));
                 int income = twPlayer.getIncome();
@@ -69,11 +85,11 @@ public class PlaceTowerInventory implements InventoryHolder {
                 ItemStack prestige2Item = new ItemStack(prestige2Unlocked ? prestige2Material : Material.BARRIER, 1);
                 applyPrestigeLore(prestige2Item, cfg, key, 2);
 
-                inventory.setItem(i, level1Item);
-                inventory.setItem(i + 9, level2Item);
-                inventory.setItem(i + 18, level3Item);
-                inventory.setItem(i + 36, prestige1Item);
-                inventory.setItem(i + 45, prestige2Item);
+                column.add(level1Item);
+                column.add(level2Item);
+                column.add(level3Item);
+                column.add(prestige1Item);
+                column.add(prestige2Item);
             }
             if (type.equals("support")) {
                 int income = twPlayer.getIncome();
@@ -86,11 +102,12 @@ public class PlaceTowerInventory implements InventoryHolder {
                 ItemStack level2Item = new ItemStack(level2Unlocked ? levelsMaterial : Material.BARRIER, 2);
                 applyLevelsMeta(level2Item, cfg, key, 2);
 
-                inventory.setItem(i, level1Item);
-                inventory.setItem(i + 9, level2Item);
+                column.add(level1Item);
+                column.add(level2Item);
             }
-            i++;
+            if (!column.isEmpty()) columns.add(column);
         }
+        renderColumns(columns, ROWS_PER_TOWER);
     }
 
     private void applyLevelsMeta(ItemStack item, FileConfiguration cfg, String key, int level) {
@@ -121,6 +138,7 @@ public class PlaceTowerInventory implements InventoryHolder {
         meta.lore(lore);
         applyMetaStorage(meta, key, level, 0);
         item.setItemMeta(meta);
+        PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_PLACE_TOWER, ownerUuid, getMenuId());
     }
 
     private void applyPrestigeLore(ItemStack item, FileConfiguration cfg, String key, int prestige) {
@@ -145,6 +163,7 @@ public class PlaceTowerInventory implements InventoryHolder {
         meta.lore(lore);
         applyMetaStorage(meta, key, 4, prestige);
         item.setItemMeta(meta);
+        PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_PLACE_TOWER, ownerUuid, getMenuId());
     }
 
     private static Component yellow(Object value) {
@@ -156,9 +175,9 @@ public class PlaceTowerInventory implements InventoryHolder {
     }
 
     private void applyMetaStorage(ItemMeta meta, String key, int level, int prestige) {
-        meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "TowerType"), PersistentDataType.STRING, key);
-        meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "Level"), PersistentDataType.INTEGER, level);
-        meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "Prestige"), PersistentDataType.INTEGER, prestige);
+        PdcKeys.Storage.writeString(meta.getPersistentDataContainer(), plugin, PdcKeys.TOWER_TYPE, key);
+        PdcKeys.Storage.writeInt(meta.getPersistentDataContainer(), plugin, PdcKeys.LEVEL, level);
+        PdcKeys.Storage.writeInt(meta.getPersistentDataContainer(), plugin, PdcKeys.PRESTIGE, prestige);
     }
 
     @Override
@@ -166,13 +185,48 @@ public class PlaceTowerInventory implements InventoryHolder {
         return inventory;
     }
 
-    public void itemClick(ItemStack item) {
-        if (item.getType() == Material.BARRIER) return;
+    @Override
+    public @NotNull UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    @Override
+    public @NotNull JavaPlugin getPlugin() {
+        return plugin;
+    }
+
+    @Override
+    public @NotNull String getMenuId() {
+        return PdcKeys.MENU_PLACE_TOWER;
+    }
+
+    @Override
+    public void onClick(@NotNull MenuClickContext context) {
+        if (handleNavigation(context)) return;
+        ItemStack item = context.getClickedItem();
+        if (item == null) return;
+        if (context.isRightClick()) {
+            itemRightClick(item);
+        } else {
+            itemClick(item);
+        }
+    }
+
+    public void itemClick(@Nullable ItemStack item) {
+        if (item == null || item.getType() == Material.BARRIER) return;
 
         ItemMeta meta = item.getItemMeta();
-        TowerType towerType = TowerType.valueOf(meta.getPersistentDataContainer().get(new NamespacedKey(plugin, "TowerType"), PersistentDataType.STRING));
-        int level = meta.getPersistentDataContainer().get(new NamespacedKey(plugin, "Level"), PersistentDataType.INTEGER);
-        int prestige = meta.getPersistentDataContainer().get(new NamespacedKey(plugin, "Prestige"), PersistentDataType.INTEGER);
+        if (meta == null) return;
+        String storedType = PdcKeys.Storage.readString(meta.getPersistentDataContainer(), plugin, PdcKeys.TOWER_TYPE);
+        Integer level = PdcKeys.Storage.readInt(meta.getPersistentDataContainer(), plugin, PdcKeys.LEVEL);
+        Integer prestige = PdcKeys.Storage.readInt(meta.getPersistentDataContainer(), plugin, PdcKeys.PRESTIGE);
+        if (storedType == null || level == null || prestige == null) return;
+        TowerType towerType;
+        try {
+            towerType = TowerType.valueOf(storedType);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
 
         boolean success = twPlayer.placeTower(towerType, level, prestige, meta.displayName());
         if (success) {
@@ -189,11 +243,11 @@ public class PlaceTowerInventory implements InventoryHolder {
      *
      * @return true when the shortcut was added to the player's inventory
      */
-    public boolean itemRightClick(ItemStack item) {
+    public boolean itemRightClick(@Nullable ItemStack item) {
         if (item == null || item.getType() == Material.BARRIER) return false;
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return false;
-        String storedType = meta.getPersistentDataContainer().get(new NamespacedKey(plugin, "TowerType"), PersistentDataType.STRING);
+        String storedType = PdcKeys.Storage.readString(meta.getPersistentDataContainer(), plugin, PdcKeys.TOWER_TYPE);
         if (storedType == null) return false;
         try {
             TowerType.valueOf(storedType);

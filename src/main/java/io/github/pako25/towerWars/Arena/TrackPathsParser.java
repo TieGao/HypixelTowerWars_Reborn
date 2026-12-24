@@ -1,5 +1,7 @@
 package io.github.pako25.towerWars.Arena;
 
+import io.github.pako25.towerWars.domain.arena.ArenaGeometryValidator;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -76,9 +78,7 @@ public final class TrackPathsParser {
     }
 
     private static Integer toInt(Object value) {
-        if (!(value instanceof Number number)) return null;
-        int intValue = number.intValue();
-        // Reject fractional YAML values instead of silently truncating them.
-        return number.doubleValue() == (double) intValue ? intValue : null;
+        // Shared strict finite-integral Number -> int rule (rejects fractions, NaN, Infinity).
+        return ArenaGeometryValidator.toInt(value);
     }
 }

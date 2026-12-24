@@ -1,6 +1,8 @@
 package io.github.pako25.towerWars.lang;
 
 import io.github.pako25.towerWars.util.LocaleResolver;
+import io.github.pako25.towerWars.infrastructure.lang.LangCatalog;
+import io.github.pako25.towerWars.infrastructure.lang.LangSnapshot;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.Style;
@@ -14,12 +16,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,13 +50,12 @@ public final class Lang {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\d+)}");
 
-    private static final Map<String, Map<String, String>> STRINGS = new HashMap<>();
-    private static final Map<String, Map<String, List<String>>> LISTS = new HashMap<>();
-    private static final Set<String> LOCALES = new LinkedHashSet<>();
     private static final Set<String> WARNED = new HashSet<>();
     private static JavaPlugin plugin;
     /** Immutable locale configuration injected by the composition root. */
     private static volatile LocaleSettings localeSettings = new LocaleSettings("en", true);
+    /** Atomic, immutable translation catalog with jar-default fallback chain. */
+    private static volatile LangCatalog catalog = new LangCatalog(LangSnapshot.empty("en"));
 
     private Lang() {
     }
@@ -76,6 +72,7 @@ public final class Lang {
     public static void configure(String defaultLocale, boolean autoDetect) {
         localeSettings = new LocaleSettings(
                 LocaleResolver.normalize(defaultLocale == null ? "en" : defaultLocale), autoDetect);
+        catalog.changeDefaultLocale(localeSettings.defaultLocale());
     }
 
     public static synchronized void load(JavaPlugin p) {
@@ -93,54 +90,35 @@ public final class Lang {
     }
 
     public static synchronized void reload() {
-        STRINGS.clear();
-        LISTS.clear();
-        LOCALES.clear();
         WARNED.clear();
-        File langRoot = new File(plugin.getDataFolder(), "lang");
-        File[] dirs = langRoot.listFiles(File::isDirectory);
-        if (dirs != null) {
-            Arrays.sort(dirs, Comparator.comparing(File::getName));
-            for (File dir : dirs) {
-                String locale = LocaleResolver.normalize(dir.getName());
-                File[] files = dir.listFiles((d, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
-                if (files == null || files.length == 0) continue;
-                Arrays.sort(files, Comparator.comparing(File::getName));
-                Map<String, String> strings = STRINGS.computeIfAbsent(locale, k -> new LinkedHashMap<>());
-                Map<String, List<String>> lists = LISTS.computeIfAbsent(locale, k -> new LinkedHashMap<>());
-                for (File file : files) {
-                    YamlConfiguration yml = YamlConfiguration.loadConfiguration(file);
-                    for (String key : yml.getKeys(true)) {
-                        if (yml.isConfigurationSection(key)) continue;
-                        if (yml.isList(key)) {
-                            lists.put(key, yml.getStringList(key));
-                        } else {
-                            Object value = yml.get(key);
-                            if (value != null) strings.put(key, String.valueOf(value));
-                        }
-                    }
-                }
-                LOCALES.add(locale);
+        if (plugin == null) return;
+        java.util.List<String> jarResources = new ArrayList<>();
+        for (String locale : BUNDLED_LOCALES) {
+            for (String fragment : FRAGMENTS) {
+                String resource = "lang/" + locale + "/" + fragment + ".yml";
+                if (plugin.getResource(resource) != null) jarResources.add(resource);
             }
         }
-        if (LOCALES.isEmpty()) LOCALES.add("en");
+        LangSnapshot rebuilt = LangCatalog.build(
+                new File(plugin.getDataFolder(), "lang").toPath(),
+                plugin::getResource,
+                jarResources,
+                localeSettings.defaultLocale());
+        catalog.replace(rebuilt);
     }
 
     public static Set<String> locales() {
-        return new LinkedHashSet<>(LOCALES);
+        return catalog.get().locales();
     }
 
     public static String defaultLocale() {
-        String configured = localeSettings.defaultLocale();
-        if (LOCALES.contains(configured)) return configured;
-        if (LOCALES.contains("en")) return "en";
-        return LOCALES.iterator().next();
+        return catalog.get().defaultLocale();
     }
 
     public static String localeOf(Player player) {
         if (player == null) return defaultLocale();
         if (!localeSettings.autoDetect()) return defaultLocale();
-        return LocaleResolver.resolve(player.getLocale(), LOCALES, defaultLocale());
+        return catalog.get().resolve(player.getLocale());
     }
 
     public static String localeOf(CommandSender sender) {
@@ -148,38 +126,21 @@ public final class Lang {
     }
 
     public static boolean has(String key) {
-        return lookup(defaultLocale(), key) != null || lookup("en", key) != null;
+        return catalog.has(key);
     }
 
     /** True when {@code key} exists as a list entry (e.g. a multi-line lore block). */
     public static boolean hasList(String key) {
-        return lookupList(defaultLocale(), key) != null || lookupList("en", key) != null;
+        return catalog.get().list(catalog.get().defaultLocale(), key) != null
+                || catalog.get().list(LangSnapshot.FALLBACK_LOCALE, key) != null;
     }
 
     private static String lookup(String locale, String key) {
-        Map<String, String> map = STRINGS.get(locale);
-        if (map != null && map.containsKey(key)) return map.get(key);
-        String fallback = defaultLocale();
-        if (!fallback.equals(locale)) {
-            map = STRINGS.get(fallback);
-            if (map != null && map.containsKey(key)) return map.get(key);
-        }
-        map = STRINGS.get("en");
-        if (map != null && map.containsKey(key)) return map.get(key);
-        return null;
+        return catalog.template(locale, key);
     }
 
     private static List<String> lookupList(String locale, String key) {
-        Map<String, List<String>> map = LISTS.get(locale);
-        if (map != null && map.containsKey(key)) return map.get(key);
-        String fallback = defaultLocale();
-        if (!fallback.equals(locale)) {
-            map = LISTS.get(fallback);
-            if (map != null && map.containsKey(key)) return map.get(key);
-        }
-        map = LISTS.get("en");
-        if (map != null && map.containsKey(key)) return map.get(key);
-        return null;
+        return catalog.list(locale, key);
     }
 
     public static Component c(CommandSender sender, String key, Object... args) {

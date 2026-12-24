@@ -1,5 +1,8 @@
 package io.github.pako25.towerWars.Arena;
 
+import io.github.pako25.towerWars.domain.arena.ArenaGeometryValidator;
+import io.github.pako25.towerWars.domain.arena.Vec3i;
+
 import java.util.List;
 
 /**
@@ -12,8 +15,8 @@ import java.util.List;
  */
 public final class TrackBoundsParser {
 
-    /** A rectangle is always exactly four corners. */
-    static final int CORNERS = 4;
+    /** A rectangle is always exactly four corners (shared with the arena model). */
+    static final int CORNERS = ArenaGeometryValidator.RECT_CORNERS;
 
     private TrackBoundsParser() {
     }
@@ -25,15 +28,14 @@ public final class TrackBoundsParser {
      *         rectangle (wrong count, wrong arity, or non-integer coordinates)
      */
     public static int[][] parseRect(List<?> raw) {
-        if (raw == null || raw.size() != CORNERS) return null;
+        List<Vec3i> corners = ArenaGeometryValidator.parseRect(raw);
+        if (corners == null) return null;
         int[][] out = new int[CORNERS][3];
         for (int i = 0; i < CORNERS; i++) {
-            if (!(raw.get(i) instanceof List<?> coords) || coords.size() != 3) return null;
-            for (int c = 0; c < 3; c++) {
-                Object v = coords.get(c);
-                if (!(v instanceof Integer)) return null;
-                out[i][c] = (Integer) v;
-            }
+            Vec3i corner = corners.get(i);
+            out[i][0] = corner.x();
+            out[i][1] = corner.y();
+            out[i][2] = corner.z();
         }
         return out;
     }

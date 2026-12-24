@@ -2,6 +2,8 @@ package io.github.pako25.towerWars.Player.Commands;
 
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.infrastructure.config.ConfigLoadReport;
+import io.github.pako25.towerWars.infrastructure.config.ConfigReloadReport;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.SettingGuards;
@@ -72,21 +74,23 @@ public final class ConfigCommand {
                     String range = SettingGuards.describe(key);
                     sender.sendMessage(Lang.c(sender, "config.bad_type", key,
                             range != null ? range : typeName(current)));
+                } else if (error.equals("invariant-failed")) {
+                    sender.sendMessage(Lang.c(sender, "config.invariant_failed", key, value));
                 } else {
                     sender.sendMessage(Lang.c(sender, "config.save_failed", key));
                 }
             }
             case "reload" -> {
-                Settings.reload();
-                CustomConfig.setup("effects");
-                CustomConfig.setup("skills");
-                CustomConfig.setup("mobConfig");
-                CustomConfig.setup("towerConfig");
-                CustomConfig.setup("sounds");
+                ConfigReloadReport report = CustomConfig.reloadGrouped();
+                for (ConfigLoadReport failure : report.failures()) {
+                    sender.sendMessage(Lang.c(sender, "config.reload_failed",
+                            failure.fileName(), String.valueOf(failure.errorCode())));
+                }
                 GameSounds.reload();
                 Lang.configure(Settings.getString("language.default"), Settings.getBoolean("language.auto_detect"));
                 Lang.reload();
-                sender.sendMessage(Lang.c(sender, "config.reloaded"));
+                sender.sendMessage(Lang.c(sender, "config.reloaded",
+                        report.successCount(), report.failureCount()));
             }
             default -> sender.sendMessage(Lang.c(sender, "config.usage"));
         }

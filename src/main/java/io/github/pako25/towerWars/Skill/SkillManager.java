@@ -88,7 +88,6 @@ public final class SkillManager implements Listener {
     private JavaPlugin plugin;
     private File dataFile;
     private BukkitTask tickTask;
-    private SkillMenuListener menuListener;
     private boolean listenersRegistered;
     private int taskRuns;
 
@@ -127,8 +126,6 @@ public final class SkillManager implements Listener {
 
         if (!listenersRegistered) {
             plugin.getServer().getPluginManager().registerEvents(this, plugin);
-            menuListener = new SkillMenuListener();
-            plugin.getServer().getPluginManager().registerEvents(menuListener, plugin);
             listenersRegistered = true;
         }
         if (tickTask != null) {
@@ -148,7 +145,6 @@ public final class SkillManager implements Listener {
         saveData();
         if (listenersRegistered && plugin != null) {
             HandlerList.unregisterAll(this);
-            if (menuListener != null) HandlerList.unregisterAll(menuListener);
             listenersRegistered = false;
         }
         fireballs.clear();

@@ -5,30 +5,35 @@ import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.PlayerStats;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.presentation.menu.Menu;
+import io.github.pako25.towerWars.presentation.menu.MenuClickContext;
+import io.github.pako25.towerWars.util.PdcKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.apache.commons.lang3.tuple.Pair;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-public class StatsInventory implements InventoryHolder {
+public class StatsInventory implements Menu {
 
     private final Inventory inventory;
     private final Player player;
     private final UUID uuid;
+    private final JavaPlugin plugin;
 
     public StatsInventory(TWPlayer twPlayer) {
+        this.plugin = CustomConfig.getPlugin();
         this.player = twPlayer.getPlayer();
-        this.inventory = CustomConfig.getPlugin().getServer().createInventory(this, 45,
+        this.inventory = plugin.getServer().createInventory(this, 45,
                 Lang.c(player, "inv.stats.title"));
         this.uuid = player.getUniqueId();
         loadInventory();
@@ -44,6 +49,7 @@ public class StatsInventory implements InventoryHolder {
         List<Pair<String, Integer>> winsLeaderBoard = PlayerStats.getGames_wonLeaderBoard();
         wonMeta.lore(buildLore("inv.stats.you", stats.getGames_won(), winsLeaderBoard));
         won.setItemMeta(wonMeta);
+        tag(won);
         inventory.setItem(11, won);
 
         // Games Lost
@@ -53,6 +59,7 @@ public class StatsInventory implements InventoryHolder {
         List<Pair<String, Integer>> lostLeaderBoard = PlayerStats.getGames_lostLeaderBoard();
         lostMeta.lore(buildLore("inv.stats.you", stats.getGames_lost(), lostLeaderBoard));
         lost.setItemMeta(lostMeta);
+        tag(lost);
         inventory.setItem(13, lost);
 
         // Mob Kills
@@ -62,6 +69,7 @@ public class StatsInventory implements InventoryHolder {
         List<Pair<String, Integer>> killsLeaderBoard = PlayerStats.getMob_killsLeaderBoard();
         killsMeta.lore(buildLore("inv.stats.you", stats.getMob_kills(), killsLeaderBoard));
         kills.setItemMeta(killsMeta);
+        tag(kills);
         inventory.setItem(15, kills);
 
         // Towers Placed
@@ -71,6 +79,7 @@ public class StatsInventory implements InventoryHolder {
         List<Pair<String, Integer>> towersLeaderBoard = PlayerStats.getTowers_placedLeaderBoard();
         towersMeta.lore(buildLore("inv.stats.you", stats.getTowers_placed(), towersLeaderBoard));
         towers.setItemMeta(towersMeta);
+        tag(towers);
         inventory.setItem(29, towers);
 
         // Gold Spent
@@ -80,6 +89,7 @@ public class StatsInventory implements InventoryHolder {
         List<Pair<String, Integer>> goldLeaderBoard = PlayerStats.getGold_spentLeaderBoard();
         goldMeta.lore(buildLore("inv.stats.you", stats.getGold_spent(), goldLeaderBoard));
         gold.setItemMeta(goldMeta);
+        tag(gold);
         inventory.setItem(31, gold);
 
         // Mobs Sent
@@ -89,8 +99,13 @@ public class StatsInventory implements InventoryHolder {
         List<Pair<String, Integer>> sentLeaderBoard = PlayerStats.getMobs_sentLeaderBoard();
         sentMeta.lore(buildLore("inv.stats.you", stats.getMobs_sent(), sentLeaderBoard));
         sent.setItemMeta(sentMeta);
+        tag(sent);
         inventory.setItem(33, sent);
 
+    }
+
+    private void tag(ItemStack item) {
+        PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_STATS_DISPLAY, uuid, getMenuId());
     }
 
     /** "You: N", a blank line, then one gray leaderboard row per entry. */
@@ -112,5 +127,25 @@ public class StatsInventory implements InventoryHolder {
     @Override
     public @NotNull Inventory getInventory() {
         return inventory;
+    }
+
+    @Override
+    public @NotNull UUID getOwnerUuid() {
+        return uuid;
+    }
+
+    @Override
+    public @NotNull JavaPlugin getPlugin() {
+        return plugin;
+    }
+
+    @Override
+    public @NotNull String getMenuId() {
+        return PdcKeys.MENU_STATS;
+    }
+
+    @Override
+    public void onClick(@NotNull MenuClickContext context) {
+        // Display-only menu: clicks are already cancelled by MenuListener.
     }
 }

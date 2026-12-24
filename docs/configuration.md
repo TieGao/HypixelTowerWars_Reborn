@@ -90,7 +90,7 @@ It must be set first since it's the basis for track spawns.
 ### Path waypoints
 - Waypoints need to be set in the correct order (start to end, marked by white and black smoke particles). 
 - Between two neighbouring waypoints at most one coordinate direction can differ.
-- Each path must consist of at least 3 waypoints.
+- Each path must consist of at least 2 waypoints (the shared `ArenaGeometryValidator` minimum; the in-game editor enforces 3), and no more than 6 lanes are supported.
 
 ### Other
 - Tower place material defines the type of block on which towers can be placed.

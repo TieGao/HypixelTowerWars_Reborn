@@ -1,15 +1,16 @@
 package io.github.pako25.towerWars.Player.Commands;
 
-import io.github.pako25.towerWars.config.CustomConfig;
-
-import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.Game;
+import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.MapEventManager;
 import io.github.pako25.towerWars.Skill.SkillManager;
-import io.github.pako25.towerWars.application.match.MatchPermissions;
+import io.github.pako25.towerWars.application.command.CommandPermissions;
+import io.github.pako25.towerWars.application.command.SubcommandRegistry;
+import io.github.pako25.towerWars.application.command.SubcommandSpec;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
@@ -23,16 +24,22 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
+/**
+ * Registry-driven {@code /towerwars} dispatcher.
+ *
+ * <p>Every subcommand's name, aliases, permission, console availability and
+ * usage key are declared once in {@link SubcommandRegistry#defaults()}. The
+ * help text uses the actual command {@code label}; permission and Tab
+ * completion matrices derive from the same specs.</p>
+ */
 public class MainCommand implements TabExecutor {
 
+    private final SubcommandRegistry registry = SubcommandRegistry.defaults();
     private final GameManager gameManager;
-    private final SkillManager skillManager;
-    private final PartyManager partyManager;
-    private final MapEventManager mapEventManager;
     private final MatchService matchService;
     private final JoinGame joinGameHandler;
     private final LeaveGame leaveGameHandler;
@@ -45,9 +52,6 @@ public class MainCommand implements TabExecutor {
                        PartyManager partyManager, MapEventManager mapEventManager,
                        MatchService matchService) {
         this.gameManager = gameManager;
-        this.skillManager = skillManager;
-        this.partyManager = partyManager;
-        this.mapEventManager = mapEventManager;
         this.matchService = matchService;
         this.joinGameHandler = new JoinGame(gameManager, matchService);
         this.leaveGameHandler = new LeaveGame(matchService);
@@ -57,119 +61,107 @@ public class MainCommand implements TabExecutor {
         this.partyCommandHandler = new PartyCommand(partyManager, gameManager, matchService);
     }
 
+    /** Read-only view of the metadata driving this command. */
+    public SubcommandRegistry registry() {
+        return registry;
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-
-        // /towerwars config works for players and the console alike.
-        if (args.length >= 1 && args[0].equalsIgnoreCase("config")) {
-            ConfigCommand.run(sender, Arrays.copyOfRange(args, 1, args.length));
-            return true;
-        }
-
-        // Console-only diagnostic: the rest of this command needs a Player, so
-        // without this branch there is no way to inspect an arena's bounds on a
-        // live server without two clients joining. Read-only, no state change.
-        if (!(sender instanceof Player)) {
-            if (args.length == 2 && args[0].equalsIgnoreCase("boundscheck")) {
-                BoundsCheckCommand.run(sender, args[1]);
-                return true;
-            }
-            if (args.length >= 2 && args[0].equalsIgnoreCase("mapevent")) {
-                mapEventCommandHandler.run(sender, Arrays.copyOfRange(args, 1, args.length));
-                return true;
-            }
-            sender.sendMessage(Lang.c(sender, "command.console_only"));
-            return true;
-        }
-
-        Player player = (Player) sender;
-
         if (args.length == 0) {
-            player.sendMessage(Lang.c(player, "command.usage"));
+            sender.sendMessage(Lang.c(sender, "command.usage", label));
             return true;
         }
 
-        String subcommand = args[0].toLowerCase();
-        TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (twPlayer == null) {
-            player.sendMessage(Lang.c(player, "common.error"));
+        SubcommandSpec spec = registry.resolve(args[0]);
+        if (spec == null) {
+            sender.sendMessage(Lang.c(sender, "command.unknown_subcommand", args[0]));
+            return true;
+        }
+        boolean console = !(sender instanceof Player);
+        if (!registry.canExecute(spec, console, sender::hasPermission)) {
+            sender.sendMessage(Lang.c(sender, console ? "command.console_only" : "common.no_permission"));
             return true;
         }
 
-        switch (subcommand) {
-            case "join":
-                joinGameHandler.onCommand(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-                break;
-
-            case "leave":
-                leaveGameHandler.onCommand(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-                break;
-
-            case "arena":
-                arenaCommandHandler.onCommand(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-                break;
-
-            case "skill":
-            case "skills":
-                skillCommandHandler.run(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-                break;
-
-            case "party":
-                partyCommandHandler.run(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-                break;
-
-            case "mapevent":
-                mapEventCommandHandler.run(player, Arrays.copyOfRange(args, 1, args.length));
-                break;
-
-            case "forcestart":
-                if (!MatchPermissions.canForceStart(twPlayer.getPlayer()::hasPermission)) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
+        String[] subArgs = Arrays.copyOfRange(args, 1, args.length);
+        switch (spec.name()) {
+            case "config" -> ConfigCommand.run(sender, subArgs);
+            case "boundscheck" -> {
+                if (sender instanceof Player) {
+                    sender.sendMessage(Lang.c(sender, "command.console_only"));
                     return true;
                 }
-                if (twPlayer.isInEditor()) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.in_editor"));
+                if (subArgs.length != 1) {
+                    sender.sendMessage(Lang.c(sender, "bounds.unknown_arena", ""));
                     return true;
+                }
+                BoundsCheckCommand.run(sender, subArgs[0]);
+            }
+            case "mapevent" -> {
+                if (subArgs.length < 1) {
+                    sender.sendMessage(Lang.c(sender, "command.usage", label));
+                    return true;
+                }
+                mapEventCommandHandler.run(sender, subArgs);
+            }
+            case "help" -> {
+                for (Component line : Lang.list(sender, "command.help", label)) {
+                    sender.sendMessage(line);
+                }
+            }
+            default -> {
+                Player player = (Player) sender;
+                TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
+                if (twPlayer == null) {
+                    player.sendMessage(Lang.c(player, "common.error"));
+                    return true;
+                }
+                dispatchPlayer(spec.name(), label, player, twPlayer, subArgs);
+            }
+        }
+        return true;
+    }
+
+    private void dispatchPlayer(String name, String label, Player player, TWPlayer twPlayer, String[] subArgs) {
+        switch (name) {
+            case "join" -> joinGameHandler.onCommand(twPlayer, subArgs);
+            case "leave" -> leaveGameHandler.onCommand(twPlayer, subArgs);
+            case "arena" -> arenaCommandHandler.onCommand(twPlayer, subArgs);
+            case "skill" -> skillCommandHandler.run(twPlayer, subArgs);
+            case "party" -> partyCommandHandler.run(twPlayer, subArgs);
+            case "forcestart" -> {
+                if (twPlayer.isInEditor()) {
+                    player.sendMessage(Lang.c(player, "command.in_editor"));
+                    return;
                 }
                 if (twPlayer.isInGame() || twPlayer.isSpectating()) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.game_ongoing"));
-                    return true;
+                    player.sendMessage(Lang.c(player, "command.game_ongoing"));
+                    return;
                 }
-                if (args.length != 1) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.forcestart.usage"));
-                    return true;
+                if (subArgs.length != 0) {
+                    player.sendMessage(Lang.c(player, "command.forcestart.usage"));
+                    return;
                 }
-                matchService.forceStart(twPlayer, twPlayer.getPlayer()::hasPermission);
-                break;
-
-            case "endgame":
-                // Admin self-rescue: force-release a stuck arena without
-                // recording a win/loss for anyone.
-                if (!twPlayer.getPlayer().hasPermission("towerwars.config")) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
-                    return true;
+                matchService.forceStart(twPlayer, player::hasPermission);
+            }
+            case "endgame" -> {
+                if (subArgs.length != 1) {
+                    player.sendMessage(Lang.c(player, "command.endgame.usage"));
+                    return;
                 }
-                if (args.length != 2) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.endgame.usage"));
-                    return true;
-                }
-                Game stuck = gameManager.getGame(args[1]);
+                Game stuck = gameManager.getGame(subArgs[0]);
                 if (stuck == null) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.endgame.not_found", args[1]));
-                    return true;
+                    player.sendMessage(Lang.c(player, "command.endgame.not_found", subArgs[0]));
+                    return;
                 }
                 stuck.endByAdmin();
-                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.endgame.done", args[1]));
-                break;
-
-            case "debug":
-                if (!twPlayer.getPlayer().hasPermission("towerwars.debug")) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
-                    return true;
-                }
-                if (args.length != 1) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.debug.usage"));
-                    return true;
+                player.sendMessage(Lang.c(player, "command.endgame.done", subArgs[0]));
+            }
+            case "debug" -> {
+                if (subArgs.length != 0) {
+                    player.sendMessage(Lang.c(player, "command.debug.usage"));
+                    return;
                 }
                 ItemStack debugItem = new ItemStack(Material.STICK, 1);
                 ItemMeta debugItemMeta = debugItem.getItemMeta();
@@ -177,70 +169,58 @@ public class MainCommand implements TabExecutor {
                 debugItem.setItemMeta(debugItemMeta);
                 ItemIdentity.mark(debugItem, CustomConfig.getPlugin(), ItemIdentity.DEBUG_STICK);
                 player.getInventory().addItem(debugItem);
-                break;
-
-            case "increaseincome":
-                if (!twPlayer.getPlayer().hasPermission("towerwars.debug")) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
-                    return true;
+            }
+            case "increaseincome" -> {
+                if (subArgs.length != 1) {
+                    player.sendMessage(Lang.c(player, "command.increaseincome.usage"));
+                    return;
                 }
-                if (args.length != 2) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.increaseincome.usage"));
-                    return true;
+                int income;
+                try {
+                    income = Integer.parseInt(subArgs[0]);
+                } catch (NumberFormatException ex) {
+                    player.sendMessage(Lang.c(player, "command.increaseincome.usage"));
+                    return;
                 }
                 if (!twPlayer.isInGame()) {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.not_in_game"));
-                    return true;
+                    player.sendMessage(Lang.c(player, "command.not_in_game"));
+                    return;
                 }
-                String incomeString = args[1];
-                int income = Integer.parseInt(incomeString);
                 twPlayer.increaseIncome(income);
-                break;
-
-            case "help":
-                for (Component line : Lang.list(player, "command.help")) {
-                    player.sendMessage(line);
-                }
-                break;
-
-            default:
-                player.sendMessage(Lang.c(player, "command.unknown_subcommand", subcommand));
-                break;
+            }
+            default -> player.sendMessage(Lang.c(player, "command.usage", label));
         }
-
-        return true;
     }
 
     @Override
-    public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
-        if (args.length >= 1 && args[0].equalsIgnoreCase("config")) {
-            return ConfigCommand.tabComplete(sender, Arrays.copyOfRange(args, 1, args.length));
+    public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                                @NotNull String label, @NotNull String @NotNull [] args) {
+        if (args.length == 0) {
+            return registry.visibleTo(sender::hasPermission, !(sender instanceof Player));
         }
-        if (!(sender instanceof Player player)) return List.of();
-        TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (twPlayer == null) return List.of();
-
-        return switch (args.length > 0 ? args[0] : "") {
-            case "join" -> joinGameHandler.onTabComplete(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-            case "arena" -> arenaCommandHandler.onTabComplete(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-            case "skill", "skills" -> skillCommandHandler.tabComplete(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-            case "party" -> partyCommandHandler.tabComplete(twPlayer, Arrays.copyOfRange(args, 1, args.length));
-            case "mapevent" -> mapEventCommandHandler.tabComplete(player, Arrays.copyOfRange(args, 1, args.length));
-            default -> {
-                List<String> availableSubcommands = new ArrayList<>(List.of("help"));
-                if (player.hasPermission("towerwars.play")) availableSubcommands.addAll(List.of("join", "leave"));
-                if (player.hasPermission("towerwars.skill")) availableSubcommands.add("skill");
-                if (player.hasPermission("towerwars.play")) availableSubcommands.add("party");
-                if (player.hasPermission("towerwars.forcestart")) availableSubcommands.add("forcestart");
-                if (player.hasPermission("towerwars.config")) availableSubcommands.add("endgame");
-                if (player.hasPermission("towerwars.config")) availableSubcommands.add("config");
-                if (player.hasPermission("towerwars.config")) availableSubcommands.add("mapevent");
-                if (player.hasPermission("towerwars.debug"))
-                    availableSubcommands.addAll(List.of("debug", "increaseincome"));
-                if (player.hasPermission("towerwars.configure") || player.hasPermission("towerwars.list"))
-                    availableSubcommands.add("arena");
-                yield availableSubcommands.stream().filter(s -> s.toLowerCase().startsWith(args[0].toLowerCase())).toList();
+        String prefix = args[0].toLowerCase(Locale.ROOT);
+        SubcommandSpec spec = registry.resolve(prefix);
+        if (spec == null || args.length == 1) {
+            return registry.tabComplete(prefix, sender::hasPermission, !(sender instanceof Player));
+        }
+        boolean console = !(sender instanceof Player);
+        if (!registry.canExecute(spec, console, sender::hasPermission)) return List.of();
+        String[] subArgs = Arrays.copyOfRange(args, 1, args.length);
+        return switch (spec.name()) {
+            case "config" -> ConfigCommand.tabComplete(sender, subArgs);
+            case "arena", "join", "skill", "party", "mapevent" -> {
+                if (console) yield List.of();
+                TWPlayer twPlayer = TWPlayer.getTWPlayer(((Player) sender).getUniqueId());
+                if (twPlayer == null) yield List.of();
+                yield switch (spec.name()) {
+                    case "arena" -> arenaCommandHandler.onTabComplete(twPlayer, subArgs);
+                    case "join" -> joinGameHandler.onTabComplete(twPlayer, subArgs);
+                    case "skill" -> skillCommandHandler.tabComplete(twPlayer, subArgs);
+                    case "party" -> partyCommandHandler.tabComplete(twPlayer, subArgs);
+                    default -> mapEventCommandHandler.tabComplete(sender, subArgs);
+                };
             }
+            default -> List.of();
         };
     }
 }

@@ -42,12 +42,14 @@ dependencies {
     testImplementation("org.junit.platform:junit-platform-launcher:1.11.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.yaml:snakeyaml:2.2")
+    testImplementation("org.xerial:sqlite-jdbc:3.47.0.0")
 
     // Deliberately small, paperweight-free runtime used by the pluginTest JavaExec
-    // task. It only needs the project outputs plus JUnit and SnakeYAML.
+    // task. It only needs the project outputs plus JUnit, SnakeYAML and SQLite.
     pluginTestRuntime("org.junit.jupiter:junit-jupiter:5.11.3")
     pluginTestRuntime("org.junit.platform:junit-platform-launcher:1.11.3")
     pluginTestRuntime("org.yaml:snakeyaml:2.2")
+    pluginTestRuntime("org.xerial:sqlite-jdbc:3.47.0.0")
 }
 
 tasks {

@@ -7,7 +7,10 @@ import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.presentation.menu.Menu;
+import io.github.pako25.towerWars.presentation.menu.MenuClickContext;
 import io.github.pako25.towerWars.util.RefundPolicy;
+import io.github.pako25.towerWars.util.PdcKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
@@ -15,16 +18,17 @@ import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
-public class UpgradeTowerInventory implements InventoryHolder {
+public class UpgradeTowerInventory implements Menu {
 
     /** The game runs at 4 ticks per second (see Track#cleanupSoldTower). */
     private static final int TICKS_PER_SECOND = 4;
@@ -35,19 +39,25 @@ public class UpgradeTowerInventory implements InventoryHolder {
     private final JavaPlugin plugin;
     private final Tower tower;
     private final Location location;
+    private final UUID ownerUuid;
 
     public UpgradeTowerInventory(JavaPlugin plugin, TWPlayer twPlayer, Tower tower, Location location) {
         this.twPlayer = twPlayer;
         this.plugin = plugin;
         this.tower = tower;
         this.location = location;
+        this.ownerUuid = twPlayer.getPlayer().getUniqueId();
         this.inventory = plugin.getServer().createInventory(this, 27,
                 Lang.c(twPlayer.getPlayer(), "inv.upgrade.title"));
         cfg = CustomConfig.getFileConfiguration("towerConfig");
         loadInventory();
     }
 
-    private void loadInventory() {
+    private ItemStack tag(ItemStack item, String action) {
+        return PdcKeys.Storage.tag(item, plugin, action, ownerUuid, getMenuId());
+    }
+
+    public void loadInventory() {
         Player player = twPlayer.getPlayer();
         String key = tower.getTowerType().name();
         String type = cfg.getString(key + ".type");
@@ -61,6 +71,7 @@ public class UpgradeTowerInventory implements InventoryHolder {
         showRangeItemMeta.displayName(Lang.c(player, "inv.upgrade.show_range"));
         showRangeItemMeta.lore(Lang.list(player, "inv.upgrade.show_range_lore"));
         showRangeItem.setItemMeta(showRangeItemMeta);
+        tag(showRangeItem, PdcKeys.ACTION_SHOW_RANGE);
 
         ItemStack statsItem = new ItemStack(Material.PAPER, 1);
         ItemMeta statsItemMeta = statsItem.getItemMeta();
@@ -71,6 +82,7 @@ public class UpgradeTowerInventory implements InventoryHolder {
                 Lang.c(player, "inv.upgrade.kills", tower.getKills())
         ));
         statsItem.setItemMeta(statsItemMeta);
+        tag(statsItem, PdcKeys.ACTION_TOWER_STATS);
 
         ItemStack upgradeItem = new ItemStack(Material.EXPERIENCE_BOTTLE, 1);
         ItemMeta upgradeItemMeta = upgradeItem.getItemMeta();
@@ -129,12 +141,14 @@ public class UpgradeTowerInventory implements InventoryHolder {
             }
         }
         upgradeItem.setItemMeta(upgradeItemMeta);
+        tag(upgradeItem, PdcKeys.ACTION_UPGRADE);
 
         ItemStack sellItem = new ItemStack(Material.EMERALD, 1);
         ItemMeta sellItemMeta = sellItem.getItemMeta();
         sellItemMeta.displayName(Lang.c(player, "inv.upgrade.sell"));
         sellItemMeta.lore(buildSellLore(player));
         sellItem.setItemMeta(sellItemMeta);
+        tag(sellItem, PdcKeys.ACTION_SELL);
 
         ItemStack replaceItem = new ItemStack(Material.CRAFTING_TABLE, 1);
         ItemMeta replaceItemMeta = replaceItem.getItemMeta();
@@ -143,6 +157,7 @@ public class UpgradeTowerInventory implements InventoryHolder {
                 Lang.c(player, "inv.upgrade.replace_lore")
         ));
         replaceItem.setItemMeta(replaceItemMeta);
+        tag(replaceItem, PdcKeys.ACTION_REPLACE);
 
         inventory.setItem(9, showRangeItem);
         inventory.setItem(10, statsItem);
@@ -178,6 +193,7 @@ public class UpgradeTowerInventory implements InventoryHolder {
             }
             prestige1ItemMeta.lore(lore1);
             prestige1Item.setItemMeta(prestige1ItemMeta);
+            tagPrestige(prestige1Item, 1);
 
             Material prestige2ItemMaterial = Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"));
             ItemStack prestige2Item = new ItemStack(prestige2ItemMaterial, 1);
@@ -206,9 +222,17 @@ public class UpgradeTowerInventory implements InventoryHolder {
             }
             prestige2ItemMeta.lore(lore2);
             prestige2Item.setItemMeta(prestige2ItemMeta);
+            tagPrestige(prestige2Item, 2);
+
             inventory.setItem(21, prestige1Item);
             inventory.setItem(23, prestige2Item);
         }
+    }
+
+    private void tagPrestige(ItemStack item, int tier) {
+        tag(item, PdcKeys.ACTION_PRESTIGE);
+        PdcKeys.Storage.writeItemInt(item, plugin, PdcKeys.PRESTIGE_TIER, tier);
+        PdcKeys.Storage.writeItemInt(item, plugin, PdcKeys.PRESTIGE, tier);
     }
 
     /**
@@ -272,7 +296,27 @@ public class UpgradeTowerInventory implements InventoryHolder {
         return inventory;
     }
 
-    public void itemClick(ItemStack item) {
+    @Override
+    public @NotNull UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    @Override
+    public @NotNull JavaPlugin getPlugin() {
+        return plugin;
+    }
+
+    @Override
+    public @NotNull String getMenuId() {
+        return PdcKeys.MENU_UPGRADE_TOWER;
+    }
+
+    @Override
+    public void onClick(@NotNull MenuClickContext context) {
+        itemClick(context.getClickedItem());
+    }
+
+    public void itemClick(@Nullable ItemStack item) {
         if (item == null || item.getType() == Material.AIR) return;
         // Every click re-validates the tower instance: a second player may
         // have sold/replaced it while this menu was open.
@@ -284,43 +328,78 @@ public class UpgradeTowerInventory implements InventoryHolder {
         String key = tower.getTowerType().name();
         String type = cfg.getString(key + ".type");
 
-        if (item.getType() == Material.REDSTONE) {
-            tower.showRange();
-        } else if (item.getType() == Material.EMERALD) {
-            tower.sell();
-            inventory.close();
-        } else if (item.getType() == Material.CRAFTING_TABLE) {
-            tower.sell();
-            inventory.close();
-            twPlayer.openPlaceTowerInventory(tower.getLocation());
-        } else if (item.getType() == Material.EXPERIENCE_BOTTLE) {
-            int maxLevel = 3;
-            if (type.equals("support")) maxLevel = 2;
-            if (tower.getLevel() < maxLevel) {
-                int cost = Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel() + 1, 0) - Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel(), 0);
-                boolean success = twPlayer.buyForCoin(cost);
-                if (success) {
-                    if (tower.upgrade()) {
-                        reopen();
+        String action = PdcKeys.Storage.readAction(item, plugin);
+        if (action == null) action = legacyActionFor(item.getType(), key);
+        if (action == null) return;
+
+        switch (action) {
+            case PdcKeys.ACTION_SHOW_RANGE -> tower.showRange();
+            case PdcKeys.ACTION_SELL -> {
+                tower.sell();
+                inventory.close();
+            }
+            case PdcKeys.ACTION_REPLACE -> {
+                tower.sell();
+                inventory.close();
+                twPlayer.openPlaceTowerInventory(tower.getLocation());
+            }
+            case PdcKeys.ACTION_TOWER_STATS -> {
+                // Read-only stats display.
+            }
+            case PdcKeys.ACTION_UPGRADE -> {
+                int maxLevel = type.equals("support") ? 2 : 3;
+                if (tower.getLevel() < maxLevel) {
+                    int cost = Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel() + 1, 0) - Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel(), 0);
+                    boolean success = twPlayer.buyForCoin(cost);
+                    if (success) {
+                        if (tower.upgrade()) {
+                            reopen();
+                        } else {
+                            twPlayer.increaseCoin(cost);
+                            reopen();
+                        }
                     } else {
-                        twPlayer.increaseCoin(cost);
-                        reopen();
+                        notEnoughCoins();
                     }
-                } else {
-                    notEnoughCoins();
                 }
             }
-        } else if (type.equals("normal") && tower.getLevel() == 3 && tower.getPrestige() == 0) {
-            // Mutually exclusive prestige branches keyed by configured shop
-            // material: changing one icon can no longer trigger sell/upgrade.
-            Material prestige1 = Material.valueOf(cfg.getString(key + ".prestiges.1.shop_material"));
-            Material prestige2 = Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"));
-            if (item.getType() == prestige1) {
-                tryPrestige(1, prestige1);
-            } else if (item.getType() == prestige2) {
-                tryPrestige(2, prestige2);
+            case PdcKeys.ACTION_PRESTIGE -> {
+                if (!type.equals("normal") || tower.getLevel() != 3 || tower.getPrestige() != 0) return;
+                Integer tier = PdcKeys.Storage.readItemInt(item, plugin, PdcKeys.PRESTIGE_TIER);
+                if (tier == null) tier = PdcKeys.Storage.readItemInt(item, plugin, PdcKeys.PRESTIGE);
+                if (tier == null) tier = legacyPrestigeTier(item.getType(), key);
+                if (tier == null || (tier != 1 && tier != 2)) return;
+                tryPrestige(tier, item.getType());
+            }
+            default -> {
             }
         }
+    }
+
+    /** Material-based fallback for untagged items left over from older versions. */
+    private String legacyActionFor(Material material, String key) {
+        return switch (material) {
+            case REDSTONE -> PdcKeys.ACTION_SHOW_RANGE;
+            case PAPER -> PdcKeys.ACTION_TOWER_STATS;
+            case EXPERIENCE_BOTTLE -> PdcKeys.ACTION_UPGRADE;
+            case EMERALD -> PdcKeys.ACTION_SELL;
+            case CRAFTING_TABLE -> PdcKeys.ACTION_REPLACE;
+            default -> {
+                if (cfg.getString(key + ".type").equals("normal")
+                        && tower.getLevel() == 3 && tower.getPrestige() == 0) {
+                    Material prestige1 = Material.valueOf(cfg.getString(key + ".prestiges.1.shop_material"));
+                    Material prestige2 = Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"));
+                    if (material == prestige1 || material == prestige2) yield PdcKeys.ACTION_PRESTIGE;
+                }
+                yield null;
+            }
+        };
+    }
+
+    private Integer legacyPrestigeTier(Material material, String key) {
+        if (material == Material.valueOf(cfg.getString(key + ".prestiges.1.shop_material"))) return 1;
+        if (material == Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"))) return 2;
+        return null;
     }
 
     private void tryPrestige(int prestige, Material icon) {

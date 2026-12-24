@@ -5,51 +5,57 @@ import io.github.pako25.towerWars.Arena.MobData.MobStates;
 import io.github.pako25.towerWars.Arena.MobType;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
-import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.presentation.menu.MenuClickContext;
+import io.github.pako25.towerWars.presentation.menu.PaginatedMenu;
+import io.github.pako25.towerWars.util.PdcKeys;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
-public class SummonMobInventory implements InventoryHolder {
+/** Paginated mob shop; left-click summons, right-click toggles auto-summon. */
+public class SummonMobInventory extends PaginatedMenu {
 
     private final Inventory inventory;
     private final TWPlayer twPlayer;
     private final FileConfiguration cfg;
     private final JavaPlugin plugin;
     private final AutoSummonManager autoSummonManager;
+    private final UUID ownerUuid;
 
     public SummonMobInventory(JavaPlugin plugin, TWPlayer twPlayer, AutoSummonManager autoSummonManager) {
         this.twPlayer = twPlayer;
         this.plugin = plugin;
         this.autoSummonManager = autoSummonManager;
-        this.inventory = plugin.getServer().createInventory(this, 45,
+        this.ownerUuid = twPlayer.getPlayer().getUniqueId();
+        this.inventory = plugin.getServer().createInventory(this, INVENTORY_SIZE,
                 Lang.c(twPlayer.getPlayer(), "inv.summon.title"));
         cfg = CustomConfig.getFileConfiguration("mobConfig");
         loadInventory();
     }
 
+    @Override
     public synchronized void loadInventory() {
         Player player = twPlayer.getPlayer();
+        if (twPlayer.getTrack() == null || cfg == null) return;
         MobStates mobStates = twPlayer.getTrack().getMobStates();
         MobType autoSummonType = autoSummonManager.getAutoSummonType(player);
-        int i = 0;
+        List<ItemStack> entries = new ArrayList<>();
 
         for (MobType key : MobType.values()) {
             MobState mobState = mobStates.getMobState(key);
@@ -124,16 +130,20 @@ public class SummonMobInventory implements InventoryHolder {
                 lore.add(Lang.c(player, autoSummonType == key ? "inv.summon.auto_on" : "inv.summon.auto_off"));
                 if (autoSummonType != key) lore.add(Lang.c(player, "inv.summon.auto_hint"));
 
-                if (!disabled)
-                    meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "MobType"), PersistentDataType.STRING, mobState.getMobType().name());
-
+                if (!disabled) {
+                    PdcKeys.Storage.writeString(meta.getPersistentDataContainer(), plugin,
+                            PdcKeys.MOB_TYPE, mobState.getMobType().name());
+                }
                 meta.lore(lore);
                 item.setItemMeta(meta);
             }
 
-            inventory.setItem(i, item);
-            i++;
+            if (!disabled) {
+                PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_SUMMON_MOB, ownerUuid, getMenuId());
+            }
+            entries.add(item);
         }
+        renderContent(entries);
     }
 
     private static Component yellow(Object value) {
@@ -149,7 +159,41 @@ public class SummonMobInventory implements InventoryHolder {
         return inventory;
     }
 
-    public void itemClick(MobType mobType) {
+    @Override
+    public @NotNull UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    @Override
+    public @NotNull JavaPlugin getPlugin() {
+        return plugin;
+    }
+
+    @Override
+    public @NotNull String getMenuId() {
+        return PdcKeys.MENU_SUMMON_MOB;
+    }
+
+    @Override
+    public void onClick(@NotNull MenuClickContext context) {
+        if (handleNavigation(context)) return;
+        String raw = PdcKeys.Storage.readItemString(context.getClickedItem(), plugin, PdcKeys.MOB_TYPE);
+        if (raw == null || raw.isEmpty()) return;
+        MobType mobType;
+        try {
+            mobType = MobType.valueOf(raw);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        if (context.isRightClick()) {
+            itemRightClick(mobType);
+        } else {
+            itemClick(mobType);
+        }
+    }
+
+    public void itemClick(@Nullable MobType mobType) {
+        if (mobType == null) return;
         MobState state = twPlayer.getTrack() == null ? null : twPlayer.getTrack().getMobStates().getMobState(mobType);
         if (state == null) return;
         TWPlayer.SummonResult result = twPlayer.summonMobResult(mobType,
@@ -170,7 +214,8 @@ public class SummonMobInventory implements InventoryHolder {
      * monster type. The feedback ("enabled"/"disabled"/why not) is sent by
      * {@link AutoSummonManager}; reloading refreshes the ON/OFF lore.
      */
-    public void itemRightClick(MobType mobType) {
+    public void itemRightClick(@Nullable MobType mobType) {
+        if (mobType == null) return;
         autoSummonManager.toggle(twPlayer.getPlayer(), mobType);
         loadInventory();
     }

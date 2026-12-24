@@ -22,6 +22,7 @@ import io.github.pako25.towerWars.Player.HighlightBlock;
 import io.github.pako25.towerWars.Player.Listeners.*;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.presentation.menu.MenuListener;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -108,7 +109,7 @@ public class TowerWars {
                         PluginContext.get().autoSummonManager(), PluginContext.get().reconnectGraceService(),
                         PluginContext.get().partyManager(), PluginContext.get().sessionService()), plugin);
         plugin.getServer().getPluginManager().registerEvents(new PlayerDeathListener(), plugin);
-        plugin.getServer().getPluginManager().registerEvents(new InventoryClickListener(), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new MenuListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new UpgradeTowerListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new DropItemListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new HungerListener(), plugin);
@@ -175,6 +176,7 @@ public class TowerWars {
             TWPlayer.clearPendingSnapshots();
             PluginContext context = PluginContext.currentOrNull();
             if (context != null) context.close();
+            CustomConfig.clear();
             towerWars = null;
         }
     }
