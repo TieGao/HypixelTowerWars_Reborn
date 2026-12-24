@@ -4,8 +4,12 @@ import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
 import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.MapEventManager;
 import io.github.pako25.towerWars.GameManagment.SignManager;
+import io.github.pako25.towerWars.Player.PlayerSnapshot;
+import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
+import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -27,7 +31,9 @@ public final class PluginContext implements AutoCloseable {
     private static volatile PluginContext current;
 
     private final JavaPlugin plugin;
+    private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService = new PlayerSessionService<>();
     private GameManager gameManager;
+    private MatchService matchService;
     private SkillManager skillManager;
     private AutoSummonManager autoSummonManager;
     private MapEventManager mapEventManager;
@@ -43,6 +49,7 @@ public final class PluginContext implements AutoCloseable {
     public static synchronized PluginContext initialise(JavaPlugin plugin) {
         if (current == null) {
             current = new PluginContext(plugin);
+            TWPlayer.bindSessionService(current.sessionService());
         }
         return current;
     }
@@ -64,9 +71,20 @@ public final class PluginContext implements AutoCloseable {
         return plugin;
     }
 
+    /** Instance-owned registry of player sessions and pending lobby snapshots. */
+    public PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService() {
+        return sessionService;
+    }
+
     public GameManager gameManager() {
         if (gameManager == null) gameManager = GameManager.getInstance();
         return gameManager;
+    }
+
+    /** Unified join/leave/force-start application service. */
+    public MatchService matchService() {
+        if (matchService == null) matchService = new MatchService(gameManager());
+        return matchService;
     }
 
     public SkillManager skillManager() {
@@ -85,7 +103,7 @@ public final class PluginContext implements AutoCloseable {
     }
 
     public SignManager signManager() {
-        if (signManager == null) signManager = new SignManager(gameManager());
+        if (signManager == null) signManager = new SignManager(gameManager(), matchService());
         return signManager;
     }
 
@@ -109,7 +127,10 @@ public final class PluginContext implements AutoCloseable {
         // Clear every static singleton field and this context. The actual
         // shutdown work (stopping tasks, closing DB) is done by TowerWars
         // before close() is invoked.
+        sessionService.clear();
+        TWPlayer.bindSessionService(null);
         gameManager = null;
+        matchService = null;
         skillManager = null;
         autoSummonManager = null;
         mapEventManager = null;

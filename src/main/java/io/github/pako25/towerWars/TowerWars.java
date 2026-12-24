@@ -129,7 +129,8 @@ public class TowerWars {
                 PluginContext.get().gameManager(),
                 PluginContext.get().skillManager(),
                 PluginContext.get().partyManager(),
-                PluginContext.get().mapEventManager()));
+                PluginContext.get().mapEventManager(),
+                PluginContext.get().matchService()));
     }
 
     private void initialiseConfigs() {
@@ -172,9 +173,9 @@ public class TowerWars {
         } finally {
             // Every other step above is independently guarded; the database
             // close is the one step that must always be attempted last.
+            TWPlayer.clearPendingSnapshots();
             PluginContext context = PluginContext.currentOrNull();
             if (context != null) context.close();
-            TWPlayer.clearPendingSnapshots();
             towerWars = null;
         }
     }

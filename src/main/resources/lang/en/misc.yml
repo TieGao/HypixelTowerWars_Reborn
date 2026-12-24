@@ -5,7 +5,7 @@ misc.sign.status_disabled: "&cDISABLED"
 misc.sign.status_full: "&cFULL"
 misc.sign.protected: "This sign is protected by towerwars!"
 misc.sign.arena_missing: "The arena \"{0}\" doesn't exist."
-misc.sign.no_permission: "No permission! If you believe this is a mistake ask a server administrator to grant you towerwars.usesign!"
+misc.sign.no_permission: "No permission! If you believe this is a mistake ask a server administrator to grant you towerwars.play and towerwars.usesign!"
 misc.sign.arena_full: "The arena is full!"
 misc.sign.arena_disabled: "This arena is disabled!"
 

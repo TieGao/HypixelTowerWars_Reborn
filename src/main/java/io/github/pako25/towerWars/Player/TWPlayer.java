@@ -19,6 +19,11 @@ import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.Skill.SkillType;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.application.session.PlayerSessionService;
+import io.github.pako25.towerWars.application.session.SessionParticipant;
+import io.github.pako25.towerWars.domain.session.SessionScope;
+import io.github.pako25.towerWars.domain.session.SessionState;
+import io.github.pako25.towerWars.domain.session.SessionTransitionRules;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamRules;
 import io.github.pako25.towerWars.team.TeamState;
@@ -41,10 +46,9 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 
-public class TWPlayer {
-    private static final Map<UUID, TWPlayer> TWPlayerMap = new HashMap<>();
-    /** Snapshots that could not be applied because the player went offline. */
-    private static final Map<UUID, PlayerSnapshot> PENDING_LOBBY_SNAPSHOTS = new HashMap<>();
+public class TWPlayer implements SessionParticipant {
+    /** Bound once by the composition root; keeps static bridges instance-owned. */
+    private static volatile PlayerSessionService<TWPlayer, PlayerSnapshot> sharedSessions;
 
     private PlaceTowerInventory placeTowerInventory;
     private SummonMobInventory summonMobInventory;
@@ -64,17 +68,12 @@ public class TWPlayer {
     private TeamState team;
     private Location placeTowerClickLocation;
     private Sidebar sidebar;
-    private boolean inGame = false;
-    private boolean inEditor = false;
-    private boolean inLobby = false;
-    /** True during the 30-second pre-match team/skill preparation phase. */
-    private boolean preparing = false;
-    /** True after elimination while the rest of the match is still running. */
-    private boolean spectating = false;
-    /** Match being watched while {@link #spectating} is true; null otherwise. */
+    /** The single owned session state; replaces six independent booleans. */
+    private SessionState state = SessionState.IDLE;
+    /** Match / arena / lane identity of the current session. */
+    private SessionScope scope = SessionScope.EMPTY;
+    /** Match being watched while {@link SessionState#SPECTATING}; null otherwise. */
     private Game spectatingGame;
-    /** True while an active-match player is offline inside the reconnect grace. */
-    private boolean reconnecting = false;
     private long reconnectExpiresAtMillis = 0L;
     private int reconnectTaskId = -1;
     /** Inventory held in memory while disconnected; the saved player data stays empty. */
@@ -106,8 +105,17 @@ public class TWPlayer {
     public static TWPlayer newTWPlayer(Player player, JavaPlugin plugin, GameManager gameManager,
                                        SkillManager skillManager, AutoSummonManager autoSummonManager) {
         TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager);
-        TWPlayerMap.put(player.getUniqueId(), TWPlayer);
-        PlayerSnapshot pending = PENDING_LOBBY_SNAPSHOTS.remove(player.getUniqueId());
+        PlayerSessionService<TWPlayer, PlayerSnapshot> service = sessionService();
+        TWPlayer existing = service.get(player.getUniqueId());
+        if (existing != null) {
+            if (!existing.isIdle()) return existing;
+            // A stale idle entry survived a quit: restore its snapshot (if any)
+            // and evict it before registering the fresh session.
+            existing.restoreSessionSnapshot();
+            service.remove(player.getUniqueId(), existing);
+        }
+        service.register(TWPlayer);
+        PlayerSnapshot pending = sessionService().takePendingSnapshot(player.getUniqueId());
         if (pending != null) {
             try {
                 pending.restore(player);
@@ -120,21 +128,67 @@ public class TWPlayer {
         return TWPlayer;
     }
 
-    public static Collection<TWPlayer> getTWPlayerCollection() {
-        return TWPlayerMap.values();
+    private static PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService() {
+        PlayerSessionService<TWPlayer, PlayerSnapshot> service = sharedSessions;
+        if (service == null) throw new IllegalStateException("PlayerSessionService is not bound");
+        return service;
     }
 
+    /** Called once by the composition root; passing null clears the bridge on shutdown. */
+    public static void bindSessionService(PlayerSessionService<TWPlayer, PlayerSnapshot> service) {
+        sharedSessions = service;
+    }
+
+    @Override
+    public UUID id() {
+        return player == null ? null : player.getUniqueId();
+    }
+
+    /** Current session state; all writes go through {@link #transitionTo}. */
+    public SessionState state() {
+        return state;
+    }
+
+    /** Match / lane / arena identity of the current session. */
+    public SessionScope scope() {
+        return scope;
+    }
+
+    /** Atomically validates and applies a session state transition. */
+    public void transitionTo(SessionState target, SessionScope nextScope) {
+        SessionScope validated = SessionTransitionRules.requireTransition(state, target, scope, nextScope);
+        this.state = target;
+        this.scope = validated;
+    }
+
+    /** Convenience transition keeping the current scope (for match-bound states). */
+    public void transitionTo(SessionState target) {
+        transitionTo(target, scope);
+    }
+
+    /** @deprecated use {@code PluginContext.sessionService()} directly. */
+    @Deprecated
+    public static Collection<TWPlayer> getTWPlayerCollection() {
+        return sessionService().all();
+    }
+
+    /** @deprecated use {@code PluginContext.sessionService()} directly. */
+    @Deprecated
     public static void removePlayer(UUID uuid) {
-        TWPlayerMap.remove(uuid);
+        sessionService().remove(uuid);
     }
 
     /** Removes only when the map still points at {@code expected} (guards stale objects). */
+    /** @deprecated use {@code PluginContext.sessionService()} directly. */
+    @Deprecated
     public static void removePlayer(UUID uuid, TWPlayer expected) {
-        TWPlayerMap.remove(uuid, expected);
+        sessionService().remove(uuid, expected);
     }
 
+    /** @deprecated use {@code PluginContext.sessionService()} directly. */
+    @Deprecated
     public static TWPlayer getTWPlayer(UUID uuid) {
-        return TWPlayerMap.get(uuid);
+        return sessionService().get(uuid);
     }
 
     public Player getPlayer() {
@@ -142,7 +196,7 @@ public class TWPlayer {
     }
 
     public void openSummonMobInventory() {
-        if (!inGame) return;
+        if (state != SessionState.PLAYING) return;
         if (summonMobInventory == null) {
             summonMobInventory = new SummonMobInventory(plugin, this, autoSummonManager);
         }
@@ -150,7 +204,7 @@ public class TWPlayer {
     }
 
     public void clickOnBlock(Location targetBlock) {
-        if (!inGame) return;
+        if (state != SessionState.PLAYING) return;
         if (track.isBlockOccupiedByTower(targetBlock)) {
             openTowerMenu(targetBlock);
         } else {
@@ -159,7 +213,7 @@ public class TWPlayer {
     }
 
     public void openPlaceTowerInventory(Location targetBlock) {
-        if (!inGame) return;
+        if (state != SessionState.PLAYING) return;
         boolean onTrack = track.isLocationInsideTrackBounds(targetBlock);
         if (!onTrack) return;
 
@@ -172,7 +226,7 @@ public class TWPlayer {
     }
 
     public void openTowerMenu(Location location) {
-        if (!inGame) return;
+        if (state != SessionState.PLAYING) return;
         if (track == null) return;
         Tower tower = track.getTowers().get(location);
         if (tower == null) {
@@ -216,7 +270,7 @@ public class TWPlayer {
      * "not enough gold" message).
      */
     public SummonResult summonMobResult(MobType mobType, int cost, int income, boolean playSound) {
-        if (!inGame || track == null || game == null) return SummonResult.NOT_IN_GAME;
+        if (state != SessionState.PLAYING || track == null || game == null) return SummonResult.NOT_IN_GAME;
         if (game.isSummonProtected()) {
             player.sendMessage(Lang.c(player, "game.summon_protection", game.getSummonProtectionSecondsLeft()));
             return SummonResult.PROTECTED;
@@ -242,7 +296,7 @@ public class TWPlayer {
     }
 
     public boolean placeTower(TowerType towerType, int level, int prestige, Component towerName) {
-        if (!inGame || track == null) return false;
+        if (state != SessionState.PLAYING || track == null) return false;
         int cost = Tower.getTowerBuyCost(towerType, level, prestige);
         Location location = placeTowerClickLocation;
         if (location == null) return false;
@@ -288,14 +342,13 @@ public class TWPlayer {
 
     public void gameStart(Track track, Game game) {
         captureSessionSnapshot();
-        this.preparing = false;
         this.track = track;
         this.game = game;
+        transitionTo(SessionState.PLAYING,
+                SessionScope.forMatch(game.getMatchId(), track.getUUID().toString(), game.getArenaName()));
         // Shared gold/income live on the team state, initialised once per team
         // by Track before it calls gameStart for each member.
         this.team = track.getTeamState();
-        inGame = true;
-        inLobby = false;
 
         // Stock is personal (not shared between team members).
         stock = TeamRules.startingStock(track.getMode(),
@@ -363,7 +416,7 @@ public class TWPlayer {
     public void gameEnd(boolean lost, boolean showTitle) {
         boolean wasTeam = track != null && track.isTeam();
         boolean ranked = game == null || game.isRankedMatch();
-        releaseActiveGameState();
+        releaseActiveGameState(SessionState.IDLE, SessionScope.EMPTY);
         restoreSessionSnapshot();
         finishGame(lost, wasTeam, ranked, showTitle);
         if (!player.isOnline()) {
@@ -371,7 +424,7 @@ public class TWPlayer {
             // away, or team won while away): drop the retained TWPlayer so the
             // next login starts fresh as a normal lobby player.
             UUID id = player.getUniqueId();
-            TWPlayer.removePlayer(id, this);
+            sessionService().remove(id, this);
             PlayerStats.closePlayerInstance(id);
         }
     }
@@ -387,8 +440,9 @@ public class TWPlayer {
         if (game == null || spectatingGame != null) return;
         boolean wasTeam = track != null && track.isTeam();
         boolean ranked = game.isRankedMatch();
-        releaseActiveGameState();
-        spectating = true;
+        SessionScope spectatorScope = SessionScope.forMatch(game.getMatchId(),
+                track == null ? null : track.getUUID().toString(), game.getArenaName());
+        releaseActiveGameState(SessionState.SPECTATING, spectatorScope);
         spectatingGame = game;
         game.addSpectator(this);
         player.setGameMode(GameMode.SPECTATOR);
@@ -409,8 +463,8 @@ public class TWPlayer {
      *                   false when the spectator chose to stop watching
      */
     public void leaveSpectator(boolean matchEnded) {
-        if (!spectating) return;
-        spectating = false;
+        if (state != SessionState.SPECTATING) return;
+        transitionTo(SessionState.IDLE, SessionScope.EMPTY);
         spectatingGame = null;
         player.setFireTicks(0);
         player.setFallDistance(0F);
@@ -432,8 +486,8 @@ public class TWPlayer {
      * saved player data does not keep SPECTATOR for the next login.
      */
     public void clearSpectatorOnQuit() {
-        if (!spectating) return;
-        spectating = false;
+        if (state != SessionState.SPECTATING) return;
+        transitionTo(SessionState.IDLE, SessionScope.EMPTY);
         spectatingGame = null;
         if (player.isOnline()) {
             player.setGameMode(GameMode.ADVENTURE);
@@ -446,7 +500,7 @@ public class TWPlayer {
     }
 
     public boolean isSpectating() {
-        return spectating;
+        return state == SessionState.SPECTATING;
     }
 
     /** Match being watched after elimination, or null when not spectating. */
@@ -460,7 +514,7 @@ public class TWPlayer {
 
     /** True after an active-match disconnect while the grace timer is pending. */
     public boolean isReconnecting() {
-        return reconnecting;
+        return state == SessionState.RECONNECT_GRACE;
     }
 
     /** False while this object holds the offline Player during the grace window. */
@@ -503,7 +557,7 @@ public class TWPlayer {
         } else if (locationBeforeGame != null) {
             player.teleport(locationBeforeGame);
         }
-        reconnecting = true;
+        transitionTo(SessionState.RECONNECT_GRACE);
         reconnectExpiresAtMillis = System.currentTimeMillis() + seconds * 1000L;
         try {
             BukkitTask expiry = plugin.getServer().getScheduler().runTaskLater(
@@ -512,7 +566,7 @@ public class TWPlayer {
         } catch (RuntimeException ex) {
             // Plugin is disabling / scheduler unavailable: no grace possible.
             reconnectTaskId = -1;
-            reconnecting = false;
+            transitionTo(SessionState.PLAYING);
             reconnectExpiresAtMillis = 0L;
             discardSavedReconnectInventory();
             return false;
@@ -591,22 +645,20 @@ public class TWPlayer {
      */
     private void expireReconnectGrace() {
         reconnectTaskId = -1;
-        if (!reconnecting) return;
-        reconnecting = false;
+        if (state != SessionState.RECONNECT_GRACE) return;
         reconnectExpiresAtMillis = 0L;
         discardSavedReconnectInventory();
-        if (inGame) {
-            gameManager.leaveQueue(this);
-            inGame = false;
-            track = null;
-            game = null;
-            team = null;
-            sidebar = null;
+        // leaveQueue sees RECONNECT_GRACE and applies the offline forfeit path,
+        // which transitions this session back to IDLE through gameEnd().
+        gameManager.leaveQueue(this);
+        if (state == SessionState.RECONNECT_GRACE || state == SessionState.PLAYING) {
+            releaseActiveGameState(SessionState.IDLE, SessionScope.EMPTY);
+            restoreSessionSnapshot();
         }
         skillManager.onPlayerLeave(this);
         UUID id = player.getUniqueId();
         PlayerStats.closePlayerInstance(id);
-        TWPlayer.removePlayer(id, this);
+        sessionService().remove(id, this);
     }
 
     /**
@@ -617,12 +669,12 @@ public class TWPlayer {
      * should be created instead.
      */
     public boolean restoreAfterReconnect(Player newPlayer) {
-        if (!reconnecting || newPlayer == null || player == null
+        if (state != SessionState.RECONNECT_GRACE || newPlayer == null || player == null
                 || !newPlayer.getUniqueId().equals(player.getUniqueId())) {
             return false;
         }
         long now = System.currentTimeMillis();
-        if (!ReconnectRules.canRestore(reconnecting, inGame && game != null && track != null,
+        if (!ReconnectRules.canRestore(true, game != null && track != null,
                 now, reconnectExpiresAtMillis)) {
             // Expired by wall clock, or state was already torn down: finish the
             // old participation and let the caller create a fresh lobby entry.
@@ -631,7 +683,7 @@ public class TWPlayer {
         }
         int secondsLeft = ReconnectRules.remainingSeconds(now, reconnectExpiresAtMillis);
         cancelReconnectTask();
-        reconnecting = false;
+        transitionTo(SessionState.PLAYING);
         reconnectExpiresAtMillis = 0L;
         this.player = newPlayer;
         restoreReconnectInventory(newPlayer);
@@ -667,14 +719,13 @@ public class TWPlayer {
     /**
      * Shared cleanup for leaving active play (lobby return, elimination into
      * spectator mode, forfeit). Clears skill state, sidebar, inventory and
-     * protection while the old track/game references are still set.
+     * protection while the old track/game references are still set, then applies
+     * the single controlled state transition.
      */
-    private void releaseActiveGameState() {
+    private void releaseActiveGameState(SessionState nextState, SessionScope nextScope) {
         // Clean up cooldowns, portals and fireballs owned by this lane while
         // the track reference is still available.
         skillManager.onGameEnd(this, track);
-        preparing = false;
-        inGame = false;
         track = null;
         game = null;
         team = null;
@@ -685,7 +736,6 @@ public class TWPlayer {
         }
         sidebar = null;
         cancelReconnectTask();
-        reconnecting = false;
         reconnectExpiresAtMillis = 0L;
         discardSavedReconnectInventory();
         if (player != null && player.isOnline()) {
@@ -693,6 +743,7 @@ public class TWPlayer {
             player.closeInventory();
             player.setInvulnerable(false);
         }
+        transitionTo(nextState, nextScope);
     }
 
     /**
@@ -736,7 +787,7 @@ public class TWPlayer {
 
     /** True when no session currently owns this player. */
     public boolean isIdle() {
-        return !inGame && !inEditor && !inLobby && !preparing && !spectating && !reconnecting;
+        return state == SessionState.IDLE;
     }
 
     /**
@@ -753,7 +804,7 @@ public class TWPlayer {
         if (!player.isOnline()) {
             // The disconnect path already emptied the outgoing player data;
             // keep the snapshot for the next login instead of dropping it.
-            PENDING_LOBBY_SNAPSHOTS.put(player.getUniqueId(), snapshot);
+            sessionService().putPendingSnapshot(player.getUniqueId(), snapshot);
             sessionSnapshot = null;
             return;
         }
@@ -763,7 +814,8 @@ public class TWPlayer {
 
     /** Clears cross-session state on plugin disable. */
     public static void clearPendingSnapshots() {
-        PENDING_LOBBY_SNAPSHOTS.clear();
+        PlayerSessionService<TWPlayer, PlayerSnapshot> service = sharedSessions;
+        if (service != null) service.clearPendingSnapshots();
     }
 
     public boolean hasSessionSnapshot() {
@@ -775,44 +827,45 @@ public class TWPlayer {
      * internal error): releases active game state and restores the snapshot.
      */
     public void abortGame() {
-        if (inGame || preparing || spectating) {
-            releaseActiveGameState();
+        if (state == SessionState.PLAYING || state == SessionState.PREPARING
+                || state == SessionState.SPECTATING || state == SessionState.RECONNECT_GRACE) {
+            releaseActiveGameState(SessionState.IDLE, SessionScope.EMPTY);
+        } else if (state == SessionState.QUEUED) {
+            transitionTo(SessionState.IDLE, SessionScope.EMPTY);
         }
         restoreSessionSnapshot();
     }
 
     public void leaveServer() {
         clearBossBar();
-        if (spectating) {
+        if (state == SessionState.SPECTATING) {
             Game watched = spectatingGame;
             clearSpectatorOnQuit();
             if (watched != null) watched.removeSpectator(this);
         }
-        if (preparing) {
+        if (state == SessionState.PREPARING) {
             gameManager.leaveQueue(this);
-            preparing = false;
             track = null;
             game = null;
             team = null;
         }
-        if (inGame) {
+        if (state == SessionState.PLAYING) {
             // Mid-match disconnect: hold lane/team state for the configured
             // grace window so an accidental disconnect can reconnect. When
             // the grace is disabled/zero we fall through to the old immediate
             // forfeit path below.
             if (beginReconnectGrace()) return;
             gameManager.leaveQueue(this);
-            inGame = false;
             track = null;
             game = null;
             team = null;
             sidebar = null;
         }
-        if (inEditor) {
+        if (state == SessionState.EDITING) {
             ArenaEditor.closeInstanceByPlayer(this, false);
             restoreSessionSnapshot();
         }
-        if (inLobby) {
+        if (state == SessionState.QUEUED) {
             gameManager.leaveQueue(this);
         }
         skillManager.onPlayerLeave(this);
@@ -949,11 +1002,11 @@ public class TWPlayer {
     }
 
     public boolean isInGame() {
-        return inGame;
+        return state == SessionState.PLAYING;
     }
 
     public boolean isPreparing() {
-        return preparing;
+        return state == SessionState.PREPARING;
     }
 
     /**
@@ -962,12 +1015,11 @@ public class TWPlayer {
      */
     public void enterPreparation(Game game) {
         captureSessionSnapshot();
-        this.preparing = true;
-        this.inGame = false;
-        this.inLobby = false;
         this.track = null;
         this.team = null;
         this.game = game;
+        transitionTo(SessionState.PREPARING,
+                SessionScope.forMatch(game.getMatchId(), null, game.getArenaName()));
         clearBossBar();
         player.closeInventory();
         player.setGameMode(GameMode.ADVENTURE);
@@ -983,8 +1035,8 @@ public class TWPlayer {
 
     /** Leaves the preparation lobby, either back to the queue location or on disconnect. */
     public void exitPreparation(boolean restoreLocation) {
-        if (!preparing) return;
-        preparing = false;
+        if (state != SessionState.PREPARING) return;
+        transitionTo(SessionState.IDLE, SessionScope.EMPTY);
         game = null;
         track = null;
         team = null;
@@ -1014,11 +1066,17 @@ public class TWPlayer {
     }
 
     public boolean isInEditor() {
-        return inEditor;
+        return state == SessionState.EDITING;
     }
 
+    /** @deprecated use {@link #transitionTo(SessionState, SessionScope)}. */
+    @Deprecated
     public void setInEditor(boolean inEditor) {
-        this.inEditor = inEditor;
+        if (inEditor) {
+            transitionTo(SessionState.EDITING, SessionScope.EMPTY);
+        } else {
+            transitionTo(SessionState.IDLE, SessionScope.EMPTY);
+        }
     }
 
     public ArenaEditor getActiveArenaEditor() {
@@ -1029,8 +1087,10 @@ public class TWPlayer {
         activeArenaEditor = arenaEditor;
     }
 
+    /** @deprecated use {@code PluginContext.sessionService()} directly. */
+    @Deprecated
     public static Map<UUID, TWPlayer> debugGetTWPlayerMap() {
-        return TWPlayerMap;
+        return sessionService().asMap();
     }
 
     public Location getLocationBeforeGame() {
@@ -1041,12 +1101,18 @@ public class TWPlayer {
         this.locationBeforeGame = locationBeforeGame;
     }
 
+    /** @deprecated use {@link #transitionTo(SessionState, SessionScope)}. */
+    @Deprecated
     public void setInLobby(boolean inLobby) {
-        this.inLobby = inLobby;
+        if (inLobby) {
+            transitionTo(SessionState.QUEUED, SessionScope.EMPTY);
+        } else {
+            transitionTo(SessionState.IDLE, SessionScope.EMPTY);
+        }
     }
 
     public boolean isInLobby() {
-        return inLobby;
+        return state == SessionState.QUEUED;
     }
 
     public Game getGame() {

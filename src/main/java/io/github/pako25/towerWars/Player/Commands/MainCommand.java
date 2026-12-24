@@ -6,6 +6,8 @@ import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.GameManagment.MapEventManager;
 import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.application.match.MatchPermissions;
+import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.lang.Lang;
@@ -31,6 +33,7 @@ public class MainCommand implements TabExecutor {
     private final SkillManager skillManager;
     private final PartyManager partyManager;
     private final MapEventManager mapEventManager;
+    private final MatchService matchService;
     private final JoinGame joinGameHandler;
     private final LeaveGame leaveGameHandler;
     private final ArenaCommand arenaCommandHandler;
@@ -39,17 +42,19 @@ public class MainCommand implements TabExecutor {
     private final PartyCommand partyCommandHandler;
 
     public MainCommand(GameManager gameManager, SkillManager skillManager,
-                       PartyManager partyManager, MapEventManager mapEventManager) {
+                       PartyManager partyManager, MapEventManager mapEventManager,
+                       MatchService matchService) {
         this.gameManager = gameManager;
         this.skillManager = skillManager;
         this.partyManager = partyManager;
         this.mapEventManager = mapEventManager;
-        this.joinGameHandler = new JoinGame(gameManager);
-        this.leaveGameHandler = new LeaveGame(gameManager);
+        this.matchService = matchService;
+        this.joinGameHandler = new JoinGame(gameManager, matchService);
+        this.leaveGameHandler = new LeaveGame(matchService);
         this.arenaCommandHandler = new ArenaCommand(gameManager);
         this.skillCommandHandler = new SkillCommand(skillManager);
         this.mapEventCommandHandler = new MapEventCommand(gameManager, mapEventManager);
-        this.partyCommandHandler = new PartyCommand(partyManager, gameManager);
+        this.partyCommandHandler = new PartyCommand(partyManager, gameManager, matchService);
     }
 
     @Override
@@ -118,7 +123,7 @@ public class MainCommand implements TabExecutor {
                 break;
 
             case "forcestart":
-                if (!twPlayer.getPlayer().hasPermission("towerwars.forcestart")) {
+                if (!MatchPermissions.canForceStart(twPlayer.getPlayer()::hasPermission)) {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
                     return true;
                 }
@@ -134,7 +139,7 @@ public class MainCommand implements TabExecutor {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.forcestart.usage"));
                     return true;
                 }
-                gameManager.forceStart(twPlayer);
+                matchService.forceStart(twPlayer, twPlayer.getPlayer()::hasPermission);
                 break;
 
             case "endgame":

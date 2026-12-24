@@ -5,7 +5,7 @@ misc.sign.status_disabled: "&c已禁用"
 misc.sign.status_full: "&c已满"
 misc.sign.protected: "该告示牌受 TowerWars 保护！"
 misc.sign.arena_missing: "场地 \"{0}\" 不存在。"
-misc.sign.no_permission: "没有权限！如果你认为这是误判，请联系管理员授予你 towerwars.usesign 权限！"
+misc.sign.no_permission: "没有权限！如果你认为这是误判，请联系管理员授予你 towerwars.play 和 towerwars.usesign 权限！"
 misc.sign.arena_full: "场地已满！"
 misc.sign.arena_disabled: "该场地已禁用！"
 

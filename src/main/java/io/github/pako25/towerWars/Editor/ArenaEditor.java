@@ -1,6 +1,8 @@
 package io.github.pako25.towerWars.Editor;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.domain.session.SessionScope;
+import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.lang.Lang;
@@ -198,7 +200,7 @@ public class ArenaEditor {
         // P0-08: capture the player's pre-editor state once; every exit path
         // (explicit save/discard, disconnect, plugin disable) restores it.
         twPlayer.captureSessionSnapshot();
-        twPlayer.setInEditor(true);
+        twPlayer.transitionTo(SessionState.EDITING, SessionScope.forEditor(arenaName));
         twPlayer.setActiveArenaEditor(this);
         if (!trackSpawns.isEmpty()) {
             Location firstSpawn = trackSpawns.getFirst();

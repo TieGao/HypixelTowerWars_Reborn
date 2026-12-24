@@ -1,6 +1,8 @@
 package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.domain.session.SessionScope;
+import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
 import io.github.pako25.towerWars.Player.TWPlayer;
@@ -209,7 +211,7 @@ public class GameQueue {
             twPlayer.getPlayer().teleport(lobbyLocation.clone().add(0, 2, 0));
         }
         twPlayer.getPlayer().setGameMode(GameMode.ADVENTURE);
-        twPlayer.setInLobby(true);
+        twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
         giveLobbyItems(twPlayer);
 
         if (isStartable()) {

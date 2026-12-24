@@ -1,8 +1,13 @@
 package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.Player.Commands.JoinGame;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.application.match.MatchService;
+import io.github.pako25.towerWars.domain.match.JoinOutcome;
+import io.github.pako25.towerWars.domain.match.JoinResult;
+import io.github.pako25.towerWars.domain.match.JoinSource;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -26,9 +31,11 @@ public class SignManager implements Listener {
 
     private final List<Location> managedSigns = new ArrayList<>();
     private final GameManager gameManager;
+    private final MatchService matchService;
 
-    public SignManager(GameManager gameManager) {
+    public SignManager(GameManager gameManager, MatchService matchService) {
         this.gameManager = gameManager;
+        this.matchService = matchService;
     }
 
     /**
@@ -207,15 +214,19 @@ public class SignManager implements Listener {
         }
 
         TWPlayer twPlayer = TWPlayer.getTWPlayer(e.getPlayer().getUniqueId());
+        if (twPlayer == null) return;
         String arenaName = PlainTextComponentSerializer.plainText().serialize(sign.getSide(Side.FRONT).line(2));
-        if (!gameManager.isArenaFree(arenaName)) {
-            e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.arena_full"));
-            return;
-        }
-        if (gameManager.isArenaEnabled(arenaName)) {
-            gameManager.joinQueue(twPlayer, arenaName);
-        } else {
-            e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.arena_disabled"));
+        // Signs share MatchService's idle/permission/arena gate; revoking
+        // towerwars.play blocks sign joins just like command and party joins.
+        JoinOutcome outcome = matchService.join(twPlayer, JoinSource.SIGN, arenaName, null);
+        if (!outcome.isSuccess()) {
+            if (outcome.result() == JoinResult.NO_PERMISSION) {
+                e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.no_permission"));
+            } else if (outcome.result() == JoinResult.ARENA_OCCUPIED) {
+                e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.arena_full"));
+            } else {
+                JoinGame.sendFailure(twPlayer, outcome.result(), arenaName, matchService);
+            }
         }
     }
 }

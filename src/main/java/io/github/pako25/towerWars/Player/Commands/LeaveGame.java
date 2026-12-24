@@ -1,30 +1,32 @@
 package io.github.pako25.towerWars.Player.Commands;
 
-import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.application.match.MatchPermissions;
+import io.github.pako25.towerWars.application.match.MatchService;
+import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.lang.Lang;
 
 import java.util.List;
 
 public class LeaveGame implements SubcommandHandler {
-    private final GameManager gameManager;
+    private final MatchService matchService;
 
-    public LeaveGame(GameManager gameManager) {
-        this.gameManager = gameManager;
+    public LeaveGame(MatchService matchService) {
+        this.matchService = matchService;
     }
 
     @Override
     public void onCommand(TWPlayer twPlayer, String[] args) {
-        if (!twPlayer.getPlayer().hasPermission("towerwars.play")) {
+        if (!twPlayer.getPlayer().hasPermission(MatchPermissions.PLAY)) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
             return;
         }
 
-        if (twPlayer.isInEditor()) {
+        if (twPlayer.state() == SessionState.EDITING) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "command.in_editor"));
             return;
         }
-        if (!twPlayer.isInGame() && !twPlayer.isInLobby() && !twPlayer.isPreparing() && !twPlayer.isSpectating()) {
+        if (twPlayer.isIdle()) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "leave.not_in_game"));
             return;
         }
@@ -33,7 +35,7 @@ public class LeaveGame implements SubcommandHandler {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "leave.usage"));
             return;
         }
-        gameManager.leaveQueue(twPlayer);
+        matchService.leave(twPlayer, twPlayer.getPlayer()::hasPermission);
     }
 
     @Override

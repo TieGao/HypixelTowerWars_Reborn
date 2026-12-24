@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public class Game {
+    private final UUID matchId = UUID.randomUUID();
     private final List<Track> trackList = new ArrayList<>();
     private final JavaPlugin plugin;
     private final String arenaName;
@@ -89,6 +90,15 @@ public class Game {
         this.mode = mode == null ? TeamMode.SOLO : mode;
         this.teamSize = TeamRules.teamSize(this.mode, teamSize);
         startGame(twPlayers);
+    }
+
+    /** Stable identity of this match, carried by every player's session scope. */
+    public UUID getMatchId() {
+        return matchId;
+    }
+
+    public String getArenaName() {
+        return arenaName;
     }
 
     public void startGame(List<TWPlayer> twPlayers) {

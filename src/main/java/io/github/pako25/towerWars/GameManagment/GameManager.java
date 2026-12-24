@@ -4,6 +4,7 @@ import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
@@ -160,16 +161,21 @@ public class GameManager {
     }
 
     public void leaveQueue(TWPlayer twPlayer) {
-        if (twPlayer.isInGame()) {
+        SessionState state = twPlayer.state();
+        if (state == SessionState.PLAYING || state == SessionState.RECONNECT_GRACE) {
             leaveGame(twPlayer);
             return;
         }
-        if (twPlayer.isPreparing()) {
+        if (state == SessionState.PREPARING) {
             leavePreparation(twPlayer);
             return;
         }
-        if (twPlayer.isSpectating()) {
+        if (state == SessionState.SPECTATING) {
             leaveSpectating(twPlayer);
+            return;
+        }
+        if (state != SessionState.QUEUED) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.not_in_queue"));
             return;
         }
 
@@ -339,7 +345,6 @@ public class GameManager {
             }
             q.cancelCountdown(false);
             for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
-                twPlayer.setInLobby(false);
                 twPlayer.clearBossBar();
                 try {
                     twPlayer.abortGame();
@@ -392,7 +397,7 @@ public class GameManager {
         queue.remove(queueKey);
     }
 
-    private boolean isPlayerInQueue(TWPlayer twPlayer) {
+    public boolean isPlayerInQueue(TWPlayer twPlayer) {
         for (GameQueue q : queue.values()) {
             if (q.containsPlayer(twPlayer)) return true;
         }

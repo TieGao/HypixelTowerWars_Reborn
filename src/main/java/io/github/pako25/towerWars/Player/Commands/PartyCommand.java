@@ -5,6 +5,10 @@ import io.github.pako25.towerWars.GameManagment.GameQueue;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.application.match.MatchPermissions;
+import io.github.pako25.towerWars.application.match.MatchService;
+import io.github.pako25.towerWars.domain.match.JoinOutcome;
+import io.github.pako25.towerWars.domain.match.JoinSource;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.application.party.PartyManager.Result;
 import io.github.pako25.towerWars.team.TeamMode;
@@ -34,17 +38,19 @@ public final class PartyCommand {
 
     private final PartyManager partyManager;
     private final GameManager gameManager;
+    private final MatchService matchService;
 
-    public PartyCommand(PartyManager partyManager, GameManager gameManager) {
+    public PartyCommand(PartyManager partyManager, GameManager gameManager, MatchService matchService) {
         this.partyManager = partyManager;
         this.gameManager = gameManager;
+        this.matchService = matchService;
     }
 
     public void run(TWPlayer twPlayer, String[] args) {
         if (twPlayer == null) return;
         Player player = twPlayer.getPlayer();
         if (player == null) return;
-        if (!player.hasPermission("towerwars.play")) {
+        if (!player.hasPermission(MatchPermissions.PLAY)) {
             player.sendMessage(Lang.c(player, "common.no_permission"));
             return;
         }
@@ -364,8 +370,7 @@ public final class PartyCommand {
                 return;
             }
             TWPlayer twMember = TWPlayer.getTWPlayer(member);
-            if (twMember == null || twMember.isInGame() || twMember.isInLobby()
-                    || twMember.isPreparing() || twMember.isInEditor() || twMember.isSpectating()) {
+            if (twMember == null || !twMember.isIdle()) {
                 player.sendMessage(Lang.c(player, "party.join.member_busy", online.getName()));
                 return;
             }
@@ -378,16 +383,21 @@ public final class PartyCommand {
             }
         }
 
-        // Every check passed: add the whole party through the atomic batch
-        // entry so a hidden per-member guard can never split the party.
+        // Every party-specific check passed; delegate the shared permission,
+        // state and arena gates to MatchService and its atomic batch entry.
         List<TWPlayer> batch = new ArrayList<>();
         for (UUID member : members) {
             TWPlayer twMember = TWPlayer.getTWPlayer(member);
             if (twMember != null) batch.add(twMember);
         }
-        UUID failed = gameManager.joinQueueBatch(batch, arena, TeamMode.TEAM);
-        if (failed != null) {
-            player.sendMessage(Lang.c(player, "party.join.member_busy", nameOf(failed)));
+        JoinOutcome outcome = matchService.join(batch, JoinSource.PARTY, arena, TeamMode.TEAM);
+        if (!outcome.isSuccess()) {
+            UUID failed = outcome.failedMember();
+            if (failed != null) {
+                player.sendMessage(Lang.c(player, "party.join.member_busy", nameOf(failed)));
+            } else {
+                JoinGame.sendFailure(twPlayer, outcome.result(), arena, matchService);
+            }
             return;
         }
         for (UUID member : members) {

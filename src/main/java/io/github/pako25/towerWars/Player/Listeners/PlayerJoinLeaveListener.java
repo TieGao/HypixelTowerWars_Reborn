@@ -40,12 +40,15 @@ public class PlayerJoinLeaveListener implements Listener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         TWPlayer twPlayer = TWPlayer.getTWPlayer(event.getPlayer().getUniqueId());
         if (twPlayer == null) return;
-        twPlayer.leaveServer();
-        // Active-match disconnects keep their TWPlayer for the reconnect grace;
-        // everyone else (lobby, preparing, spectator, grace disabled) is
-        // removed immediately as before.
-        if (!twPlayer.isReconnecting()) {
-            TWPlayer.removePlayer(event.getPlayer().getUniqueId(), twPlayer);
+        try {
+            twPlayer.leaveServer();
+        } finally {
+            // Active-match disconnects keep their TWPlayer for the reconnect grace;
+            // everyone else (lobby, preparing, spectator, grace disabled) is
+            // removed immediately as before.
+            if (!twPlayer.isReconnecting()) {
+                TWPlayer.removePlayer(event.getPlayer().getUniqueId(), twPlayer);
+            }
         }
     }
 }
