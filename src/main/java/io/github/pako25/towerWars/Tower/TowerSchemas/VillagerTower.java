@@ -12,7 +12,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-public class VillagerTower extends Tower {
+public class VillagerTower extends Tower implements io.github.pako25.towerWars.content.tower.SupportTower {
 
     private final Set<Tower> buffedTowers = new HashSet<>();
 

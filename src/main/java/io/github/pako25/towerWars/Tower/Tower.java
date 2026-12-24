@@ -10,8 +10,13 @@ import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Skill.SkillRules;
-import io.github.pako25.towerWars.Tower.TowerSchemas.*;
+import io.github.pako25.towerWars.content.tower.TowerBehavior;
+import io.github.pako25.towerWars.content.tower.TowerFactory;
+import io.github.pako25.towerWars.domain.tower.OverChargeRules;
+import io.github.pako25.towerWars.domain.tower.TowerDefinition;
+import io.github.pako25.towerWars.domain.tower.TowerStatsRules;
+import io.github.pako25.towerWars.domain.tower.TowerTier;
+import io.github.pako25.towerWars.Tower.TowerSchemas.VillagerTower;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -30,6 +35,13 @@ import java.util.Set;
 import java.util.UUID;
 
 public abstract class Tower {
+    /** Bound once by the composition root; keeps the legacy static entry point content-driven. */
+    private static volatile TowerFactory factory;
+
+    public static void bindFactory(TowerFactory newFactory) {
+        factory = newFactory;
+    }
+
 
     protected int level = 1;
     protected int maxLevel = 3;
@@ -71,6 +83,9 @@ public abstract class Tower {
     private double overchargeOriginalReload;
     private int overchargeEndTick;
     private UUID overchargeCaster;
+    /** Definition and behaviour bound by TowerFactory before initialize(). */
+    private TowerDefinition definition;
+    private TowerBehavior behavior = TowerBehavior.NONE;
 
     public Tower(Location location, int level, int prestige, Track track) {
         this.location = location;
@@ -78,9 +93,65 @@ public abstract class Tower {
         this.prestige = prestige;
         this.track = track;
         this.placedTick = track != null && track.getGame() != null ? track.getGame().getTickCounter() : 0;
+    }
+
+    /** Phase 2: binds the registered definition/behaviour and spawns entities. */
+    public void bindDefinition(TowerDefinition definition, TowerBehavior behavior) {
+        this.definition = definition;
+        this.behavior = behavior == null ? TowerBehavior.NONE : behavior;
+        if (definition != null) {
+            this.maxLevel = definition.maxLevel();
+        }
+    }
+
+    public TowerDefinition definition() {
+        return definition;
+    }
+
+    public TowerBehavior behavior() {
+        return behavior;
+    }
+
+    /** Phase 3: two-phase initialization called by TowerFactory after binding. */
+    public void initialize() {
         spawn();
         setSlownessIndicatorHeight();
         initiateUpgradableText();
+    }
+
+    /** Cleans up partially spawned entities when {@link #initialize()} fails. */
+    public void abortInitialization() {
+        // Subclass cleanup hooks remove extra armor stands / teleport UUID
+        // registrations that are not stored in the entities set.
+        try {
+            behavior.onCleanup(this);
+            cleanup();
+        } catch (RuntimeException ignored) {
+            // Keep tearing down the remaining entities.
+        }
+        for (Mob mob : new ArrayList<>(entities)) {
+            try {
+                if (AntiFire.getListener() != null) AntiFire.getListener().remove(mob);
+            } catch (RuntimeException ignored) {
+                // AntiFire may not be initialised yet; still remove the entity.
+            }
+            try {
+                if (mob.isValid()) mob.remove();
+            } catch (RuntimeException ignored) {
+                // Keep cleaning the remaining entities.
+            }
+        }
+        entities.clear();
+        if (upgradableText != null) {
+            try {
+                upgradableText.remove();
+            } catch (RuntimeException ignored) {
+            }
+            upgradableText = null;
+        }
+        if (slownessIndicatorShown && slownessIndicatorLocation != null) {
+            hideSlownessIndicator();
+        }
     }
 
     abstract public void spawn();
@@ -96,11 +167,25 @@ public abstract class Tower {
 
     public void applyStats(TowerType towerType) {
         this.towerType = towerType;
-        FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
-        // basic/advanced
-        String type = cfg.getString(towerType.name() + ".type");
-        if (type.equals("support")) maxLevel = 2;
-
+        String id = definition != null ? definition.id()
+                : (towerType == null ? "" : towerType.name());
+        TowerTier tier = definition != null ? definition.tier(level, prestige) : null;
+        if (tier != null) {
+            damage = tier.damage();
+            reload = tier.reload();
+            range = tier.range();
+            splash = tier.splash();
+            cost = tier.cost();
+        } else {
+            FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
+            String path = (prestige == 0 ? id + ".levels." + level : id + ".prestiges." + prestige);
+            damage = cfg.getInt(path + ".damage");
+            reload = cfg.getDouble(path + ".reload");
+            range = cfg.getInt(path + ".range");
+            splash = cfg.getInt(path + ".splash");
+            cost = cfg.getInt(path + ".cost");
+        }
+        if (definition != null) maxLevel = definition.maxLevel();
         entities.forEach(mob -> {
             AntiFire.getListener().add(mob);
             mob.setInvulnerable(true);
@@ -110,25 +195,11 @@ public abstract class Tower {
             MobGoals mobGoals = Bukkit.getMobGoals();
             mobGoals.removeAllGoals(mob);
         });
-
-        if (prestige == 0) {
-            damage = cfg.getInt(towerType.name() + ".levels." + level + ".damage");
-            reload = cfg.getDouble(towerType.name() + ".levels." + level + ".reload");
-            range = cfg.getInt(towerType.name() + ".levels." + level + ".range");
-            splash = cfg.getInt(towerType.name() + ".levels." + level + ".splash");
-            cost = cfg.getInt(towerType.name() + ".levels." + level + ".cost");
-        } else {
-            damage = cfg.getInt(towerType.name() + ".prestiges." + prestige + ".damage");
-            reload = cfg.getDouble(towerType.name() + ".prestiges." + prestige + ".reload");
-            range = cfg.getInt(towerType.name() + ".prestiges." + prestige + ".range");
-            splash = cfg.getInt(towerType.name() + ".prestiges." + prestige + ".splash");
-            cost = cfg.getInt(towerType.name() + ".prestiges." + prestige + ".cost");
-        }
     }
 
     /** @return true when this tower actually upgraded. */
     public boolean upgrade() {
-        if (sold || level >= maxLevel) return false;
+        if (sold || definition == null || !TowerStatsRules.canUpgrade(definition, level, prestige)) return false;
         // OverCharge is a temporary buff: restore the pre-buff fields before
         // spawn()/applyStats() computes the next level's base stats.
         clearOvercharge(true);
@@ -145,9 +216,9 @@ public abstract class Tower {
 
     /** @return true when this tower actually entered the requested prestige. */
     public boolean prestige(int PrestigeType) {
-        if (sold || level != maxLevel || prestige != 0) return false;
+        if (sold || definition == null || !TowerStatsRules.canPrestige(definition, level, prestige)) return false;
         clearOvercharge(true);
-        level = 4;
+        level = definition.maxLevel() + 1;
         prestige = PrestigeType;
         entities.forEach(Entity::remove);
         entities.clear();
@@ -160,42 +231,23 @@ public abstract class Tower {
     }
 
     public static int getTowerBuyCost(TowerType towerType, int level, int prestige) {
-        FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
-        if (prestige == 0) {
-            return cfg.getInt(towerType.name() + ".levels." + level + ".cost");
-        } else {
-            return cfg.getInt(towerType.name() + ".prestiges." + prestige + ".cost");
+        TowerDefinition definition = factory == null ? null
+                : factory.definition(towerType == null ? null : towerType.name());
+        if (definition != null) {
+            int cost = TowerStatsRules.buyCost(definition, level, prestige);
+            if (cost != Integer.MAX_VALUE) return cost;
         }
+        FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
+        if (towerType == null || cfg == null) return Integer.MAX_VALUE;
+        String path = prestige == 0
+                ? towerType.name() + ".levels." + level
+                : towerType.name() + ".prestiges." + prestige;
+        return cfg.getInt(path + ".cost");
     }
 
+    /** Content-driven two-phase tower creation; delegates to the registered TowerFactory. */
     public static Tower summonTower(Location location, TowerType towerType, int level, int prestige, Track track) {
-        switch (towerType) {
-            case ARCHER -> {
-                return new ArcherTower(location, level, prestige, track);
-            }
-            case SLIME -> {
-                return new SlimeTower(location, level, prestige, track);
-            }
-            case MAGMA -> {
-                return new MagmaTower(location, level, prestige, track);
-            }
-            case WITCH -> {
-                return new WitchTower(location, level, prestige, track);
-            }
-            case ENDERMAN -> {
-                return new EndermanTower(location, level, prestige, track);
-            }
-            case VILLAGER -> {
-                return new VillagerTower(location, level, prestige, track);
-            }
-            case GUARDIAN -> {
-                return new GuardianTower(location, level, prestige, track);
-            }
-            case TESLA -> {
-                return new TeslaTower(location, level, prestige, track);
-            }
-        }
-        return null;
+        return factory == null ? null : factory.create(towerType, location, level, prestige, track);
     }
 
     public boolean isOnCooldown() {
@@ -210,9 +262,7 @@ public abstract class Tower {
                 return true;
             }
         }
-        if (this instanceof TeslaTower teslaTower) {
-            teslaTower.continuouslyAttack();
-        }
+        behavior.onContinuousTick(this);
         if (slownessTimer > 0) {
             slownessTimer -= 0.25F;
             // Full stop (effects.yml web.stop_tower): applySlowness stores
@@ -250,7 +300,9 @@ public abstract class Tower {
         // attack with resetCooldown(). GameSounds applies the per-tick cap.
         GameSounds.playTowerAttack(
                 track.getGame() == null ? 0L : track.getGame().getTickCounter(),
-                track.getOnlinePlayers(), TowerSoundCue.attackCueFor(towerType));
+                track.getOnlinePlayers(), definition == null
+                        ? TowerSoundCue.attackCueFor(towerType)
+                        : SoundCue.fromId(definition.attackCue()));
     }
 
     private void showSlownessIndicator() {
@@ -314,6 +366,7 @@ public abstract class Tower {
             // (EndermanTower unregisters their teleport UUIDs). Run the hook
             // before the entities are removed and cleared.
             try {
+                behavior.onCleanup(this);
                 cleanup();
             } catch (RuntimeException ex) {
                 track.getPlugin().getLogger().warning("Tower cleanup failed for "
@@ -418,51 +471,39 @@ public abstract class Tower {
     public void upgradeFromDistance(TWPlayer actor) {
         if (actor == null) actor = track.getTwPlayer();
         if (!track.isTowerActive(this) || sold) return;
-        if (level < maxLevel) {
-            int cost = Tower.getTowerBuyCost(towerType, level + 1, 0) - Tower.getTowerBuyCost(towerType, level, 0);
+        if (definition != null && TowerStatsRules.canUpgrade(definition, level, prestige)) {
+            int cost = TowerStatsRules.upgradeCost(definition, level);
             boolean success = actor.buyForCoin(cost);
-            if (success) {
-                if (!upgrade()) {
-                    // Conditions changed between the menu render and the click:
-                    // never keep gold for an upgrade that did not happen.
-                    actor.increaseCoin(cost);
-                }
+            if (success && !upgrade()) {
+                // Conditions changed between the menu render and the click:
+                // never keep gold for an upgrade that did not happen.
+                actor.increaseCoin(cost);
             }
-        } else {
-            if (maxLevel == 3) {
-                actor.openTowerMenu(location);
-            }
+        } else if (definition != null && !TowerStatsRules.prestigeBranches(definition).isEmpty()
+                && level == definition.maxLevel()) {
+            actor.openTowerMenu(location);
         }
     }
 
     private void showUpgradableText() {
-        if ((maxLevel == 2 && level == 2) || level == 4) {
-            isUpgradableTextShown = false;
-            upgradableText.setCustomNameVisible(false);
-            return;
-        }
-
-        int cost = 0;
-        if (level < maxLevel) {
-            cost = Tower.getTowerBuyCost(towerType, level + 1, 0) - Tower.getTowerBuyCost(towerType, level, 0);
+        if (definition == null || upgradableText == null) return;
+        int cost;
+        if (TowerStatsRules.canUpgrade(definition, level, prestige)) {
+            cost = TowerStatsRules.upgradeCost(definition, level);
+        } else if (level == definition.maxLevel()) {
+            cost = TowerStatsRules.minPrestigeCost(definition, level);
         } else {
-            if (maxLevel == 3) {
-                int cost1 = Tower.getTowerBuyCost(towerType, level, 1) - Tower.getTowerBuyCost(towerType, level, 0);
-                int cost2 = Tower.getTowerBuyCost(towerType, level, 2) - Tower.getTowerBuyCost(towerType, level, 0);
-                cost = Math.min(cost1, cost2);
-            }
+            cost = Integer.MAX_VALUE;
         }
 
-        if (cost <= track.getTwPlayer().getCoin()) {
+        if (cost != Integer.MAX_VALUE && cost <= track.getTwPlayer().getCoin()) {
             if (!isUpgradableTextShown) {
                 isUpgradableTextShown = true;
                 upgradableText.setCustomNameVisible(true);
             }
-        } else {
-            if (isUpgradableTextShown) {
-                isUpgradableTextShown = false;
-                upgradableText.setCustomNameVisible(false);
-            }
+        } else if (isUpgradableTextShown) {
+            isUpgradableTextShown = false;
+            upgradableText.setCustomNameVisible(false);
         }
     }
 
@@ -558,11 +599,11 @@ public abstract class Tower {
     public boolean applyOvercharge(double multiplier, int endTick, UUID caster) {
         boolean wasActive = overchargeActive;
         if (!wasActive) {
-            double safe = SkillRules.clampOverchargeMultiplier(multiplier);
+            double safe = OverChargeRules.clampMultiplier(multiplier);
             overchargeOriginalDamage = damage;
             overchargeOriginalReload = reload;
-            damage = SkillRules.overchargeDamage(damage, safe);
-            reload = SkillRules.overchargeReload(reload, safe);
+            damage = OverChargeRules.damage(damage, safe);
+            reload = OverChargeRules.reload(reload, safe);
             overchargeActive = true;
         }
         overchargeEndTick = endTick;

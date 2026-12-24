@@ -85,6 +85,15 @@ public enum SoundCue {
         return id;
     }
 
+    /** Looks up a cue by its stable id, or null when unknown. */
+    public static SoundCue fromId(String id) {
+        if (id == null) return null;
+        for (SoundCue cue : values()) {
+            if (cue.id.equals(id)) return cue;
+        }
+        return null;
+    }
+
     /** Immutable default layers; empty only for a deliberately muted cue. */
     public List<SoundLayer> defaultLayers() {
         return defaultLayers;

@@ -66,6 +66,7 @@ public class TowerWars {
     }
 
     private void instantiateSingletons() {
+        PluginContext.get().towerFactory();
         PluginContext.get().wire();
         highlightBlock = HighlightBlock.HighlightBlockFactory();
         editorBlockHighlight = EditorBlockHighlight.EditorBlockHighlightFactory();

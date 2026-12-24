@@ -96,15 +96,13 @@ public final class SkillRules {
 
     /** Multipliers below 1.0 (or non-finite values) are clamped to 1.0. */
     public static double clampOverchargeMultiplier(double multiplier) {
-        if (!Double.isFinite(multiplier) || multiplier < 1.0) return 1.0;
-        return multiplier;
+        return io.github.pako25.towerWars.domain.tower.OverChargeRules.clampMultiplier(multiplier);
     }
 
     /** Damage after OverCharge. Rounded to the nearest integer. */
     public static int overchargeDamage(int baseDamage, double multiplier) {
-        double safe = clampOverchargeMultiplier(multiplier);
-        if (safe <= 1.0) return baseDamage;
-        return (int) Math.round(baseDamage * safe);
+        return io.github.pako25.towerWars.domain.tower.OverChargeRules.damage(
+                baseDamage, clampOverchargeMultiplier(multiplier));
     }
 
     /**
@@ -113,9 +111,8 @@ public final class SkillRules {
      * {@code Tower.resetCooldown} and therefore stacks multiplicatively.
      */
     public static double overchargeReload(double baseReload, double multiplier) {
-        double safe = clampOverchargeMultiplier(multiplier);
-        if (safe <= 1.0) return baseReload;
-        return baseReload / safe;
+        return io.github.pako25.towerWars.domain.tower.OverChargeRules.reload(
+                baseReload, clampOverchargeMultiplier(multiplier));
     }
 
     public static int overchargeDurationTicks(int durationSeconds) {

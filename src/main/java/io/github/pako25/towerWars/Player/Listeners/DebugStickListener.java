@@ -6,7 +6,6 @@ import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.Tower;
-import io.github.pako25.towerWars.Tower.TowerSchemas.TeslaTower;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
@@ -67,8 +66,8 @@ public class DebugStickListener implements Listener {
                 if (tower.isEntityInTower(mob)) {
                     found = true;
                     player.sendMessage(Lang.c(player, "misc.debug.entity_belongs", tower));
-                    if (tower instanceof TeslaTower teslaTower) {
-                        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "misc.debug.tesla_extra", teslaTower.debugInfo()));
+                    if (tower instanceof io.github.pako25.towerWars.content.tower.DebugInfoTower debugTower) {
+                        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "misc.debug.tesla_extra", debugTower.debugInfo()));
                     }
                 }
             }
@@ -109,8 +108,8 @@ public class DebugStickListener implements Listener {
                     found = true;
                     Tower tower = track.getTowers().get(targetLocation);
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "misc.debug.block_belongs", tower.toString()));
-                    if (tower instanceof TeslaTower teslaTower) {
-                        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "misc.debug.tesla_extra", teslaTower.debugInfo()));
+                    if (tower instanceof io.github.pako25.towerWars.content.tower.DebugInfoTower debugTower) {
+                        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "misc.debug.tesla_extra", debugTower.debugInfo()));
                     }
                 }
             }

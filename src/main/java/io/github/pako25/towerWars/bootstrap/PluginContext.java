@@ -9,9 +9,14 @@ import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
+import io.github.pako25.towerWars.Tower.Tower;
+import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.content.tower.TowerCatalog;
+import io.github.pako25.towerWars.content.tower.TowerFactory;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
 import io.github.pako25.towerWars.application.party.PartyManager;
+import io.github.pako25.towerWars.domain.tower.TowerRegistry;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -35,6 +40,7 @@ public final class PluginContext implements AutoCloseable {
     private final JavaPlugin plugin;
     private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService = new PlayerSessionService<>();
     private final ReconnectGraceService reconnectGraceService;
+    private TowerFactory towerFactory;
     private GameManager gameManager;
     private MatchService matchService;
     private SkillManager skillManager;
@@ -88,6 +94,19 @@ public final class PluginContext implements AutoCloseable {
     /** Shared-tick coordinator for team reconnect grace windows. */
     public ReconnectGraceService reconnectGraceService() {
         return reconnectGraceService;
+    }
+
+    /** Content-side tower registry and factory, derived from towerConfig.yml. */
+    public synchronized TowerFactory towerFactory() {
+        if (towerFactory == null) {
+            var towerConfig = CustomConfig.getFileConfiguration("towerConfig");
+            TowerRegistry registry = TowerCatalog.fromFlatConfig(
+                    towerConfig == null ? java.util.Map.of() : towerConfig.getValues(true));
+            towerFactory = new TowerFactory(registry);
+            towerFactory.registerBuiltins();
+            Tower.bindFactory(towerFactory);
+        }
+        return towerFactory;
     }
 
     public GameManager gameManager() {
@@ -144,6 +163,8 @@ public final class PluginContext implements AutoCloseable {
         sessionService.clear();
         TWPlayer.bindSessionService(null);
         reconnectGraceService.clear();
+        Tower.bindFactory(null);
+        towerFactory = null;
         gameManager = null;
         matchService = null;
         skillManager = null;

@@ -18,7 +18,9 @@ import org.bukkit.inventory.ItemStack;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
-public class TeslaTower extends Tower {
+public class TeslaTower extends Tower implements io.github.pako25.towerWars.content.tower.ContinuousAttackTower,
+        io.github.pako25.towerWars.content.tower.EmptyRangeTower,
+        io.github.pako25.towerWars.content.tower.DebugInfoTower {
 
     private Creeper attackingCreeper;
     // static final: spawn() runs from the Tower constructor before instance

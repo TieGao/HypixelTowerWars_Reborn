@@ -11,9 +11,6 @@ import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Tower.Tower;
-import io.github.pako25.towerWars.Tower.TowerSchemas.GuardianTower;
-import io.github.pako25.towerWars.Tower.TowerSchemas.TeslaTower;
-import io.github.pako25.towerWars.Tower.TowerSchemas.VillagerTower;
 import io.github.pako25.towerWars.Tower.TowerType;
 import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
@@ -505,14 +502,18 @@ public class Track {
         for (Map.Entry<Location, Tower> entry : placedTowers.entrySet()) {
             Location location = entry.getKey();
             Tower tower = entry.getValue();
-            if (tower instanceof VillagerTower villagerTower) {
-                villagerTower.buffTowers();
+            if (tower instanceof io.github.pako25.towerWars.content.tower.SupportTower support) {
+                support.buffTowers();
                 continue;
             }
             if (tower.isOnCooldown() || noMobs) continue;
             Set<TWMob> mobSet = getMobsInRange(location, tower.getRange());
-            if (tower instanceof TeslaTower teslaTower && mobSet.isEmpty()) teslaTower.nothingInRange();
-            if (mobSet.isEmpty()) continue;
+            if (mobSet.isEmpty()) {
+                if (tower instanceof io.github.pako25.towerWars.content.tower.EmptyRangeTower empty) {
+                    empty.nothingInRange();
+                }
+                continue;
+            }
             tower.attackMobs(mobSet);
         }
         if (game.getTickCounter() % 4 == 0) {
