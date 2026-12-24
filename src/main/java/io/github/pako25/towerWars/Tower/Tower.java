@@ -188,6 +188,10 @@ public abstract class Tower {
         if (definition != null) maxLevel = definition.maxLevel();
         entities.forEach(mob -> {
             AntiFire.getListener().add(mob);
+            io.github.pako25.towerWars.infrastructure.ownership.EntityOwnershipPdc.tag(
+                    mob, track.getPlugin(), new io.github.pako25.towerWars.domain.ownership.EntityOwnership(
+                            track.getGame() != null ? track.getGame().getMatchId().toString()
+                                    : "track:" + track.getUUID(), "tower"));
             mob.setInvulnerable(true);
             mob.setCollidable(false);
             mob.setPersistent(true);
@@ -514,6 +518,10 @@ public abstract class Tower {
         upgradableText.setGravity(false);
         upgradableText.setPersistent(true);
         upgradableText.setCustomNameVisible(false);
+        io.github.pako25.towerWars.infrastructure.ownership.EntityOwnershipPdc.tag(
+                upgradableText, track.getPlugin(), new io.github.pako25.towerWars.domain.ownership.EntityOwnership(
+                        track.getGame() != null ? track.getGame().getMatchId().toString()
+                                : "track:" + track.getUUID(), "tower_indicator"));
         upgradableText.customName(Lang.c(track.getTwPlayer().getPlayer(), "misc.tower.upgrade_available"));
     }
 

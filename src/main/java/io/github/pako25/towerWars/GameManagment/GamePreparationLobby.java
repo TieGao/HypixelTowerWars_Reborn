@@ -44,6 +44,8 @@ public final class GamePreparationLobby {
     private final int centerX;
     private final int centerZ;
     private final int baseY;
+    /** Exact blocks placed by this lobby, so teardown never erases map structures. */
+    private final java.util.List<Block> placedBlocks = new java.util.ArrayList<>();
 
     public GamePreparationLobby(JavaPlugin plugin, World world, String arenaName, int arenaIndex) {
         this.plugin = plugin;
@@ -102,7 +104,7 @@ public final class GamePreparationLobby {
     public void ensureBuilt() {
         for (int x = centerX - HALF_WIDTH; x <= centerX + HALF_WIDTH; x++) {
             for (int z = centerZ + BACK_Z; z <= centerZ + FRONT_Z; z++) {
-                world.getBlockAt(x, baseY, z).setType(Material.SMOOTH_QUARTZ, false);
+                place(world.getBlockAt(x, baseY, z), Material.SMOOTH_QUARTZ);
             }
         }
         // Seal the platform with invisible walls and a ceiling so an adventure
@@ -118,18 +120,18 @@ public final class GamePreparationLobby {
         }
         for (int x = centerX - HALF_WIDTH - 1; x <= centerX + HALF_WIDTH + 1; x++) {
             for (int z = centerZ + BACK_Z - 1; z <= centerZ + FRONT_Z + 1; z++) {
-                world.getBlockAt(x, baseY + CEILING_HEIGHT, z).setType(Material.BARRIER, false);
+                place(world.getBlockAt(x, baseY + CEILING_HEIGHT, z), Material.BARRIER);
             }
         }
 
         for (int lane = 0; lane < Math.min(MARKER_X_OFFSETS.length, 6); lane++) {
             int x = centerX + MARKER_X_OFFSETS[lane];
             Material wool = woolForLane(lane);
-            world.getBlockAt(x, baseY + 1, centerZ + MARKER_Z).setType(wool, false);
-            world.getBlockAt(x, baseY + 2, centerZ + MARKER_Z).setType(wool, false);
+            place(world.getBlockAt(x, baseY + 1, centerZ + MARKER_Z), wool);
+            place(world.getBlockAt(x, baseY + 2, centerZ + MARKER_Z), wool);
 
             Block signBlock = world.getBlockAt(x, baseY + 3, centerZ + MARKER_Z);
-            signBlock.setType(Material.OAK_SIGN, false);
+            place(signBlock, Material.OAK_SIGN);
             // Players spawn at z=0 facing south (+Z); the sign stands at z=4,
             // so its front must face north (-Z) to be readable from the spawn.
             if (signBlock.getBlockData() instanceof Rotatable rotatable) {
@@ -150,8 +152,25 @@ public final class GamePreparationLobby {
 
     private void sealColumn(int x, int z) {
         for (int dy = 1; dy <= CEILING_HEIGHT; dy++) {
-            world.getBlockAt(x, baseY + dy, z).setType(Material.BARRIER, false);
+            place(world.getBlockAt(x, baseY + dy, z), Material.BARRIER);
         }
+    }
+
+    private void place(Block block, Material material) {
+        block.setType(material, false);
+        placedBlocks.add(block);
+    }
+
+    /** Removes exactly the blocks this lobby built, restoring the arena world. */
+    public void teardown() {
+        for (Block block : placedBlocks) {
+            try {
+                if (block.getType() != Material.AIR) block.setType(Material.AIR, false);
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup of a single block.
+            }
+        }
+        placedBlocks.clear();
     }
 
     public Location getSpawnLocation() {

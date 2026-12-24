@@ -11,11 +11,16 @@ import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.content.mob.AbilityDispatcher;
+import io.github.pako25.towerWars.content.mob.AbilityRegistry;
+import io.github.pako25.towerWars.domain.mob.MobCatalog;
 import io.github.pako25.towerWars.content.tower.TowerCatalog;
 import io.github.pako25.towerWars.content.tower.TowerFactory;
+import io.github.pako25.towerWars.application.status.StatusEffectService;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
 import io.github.pako25.towerWars.application.party.PartyManager;
+import io.github.pako25.towerWars.domain.mob.MobRegistry;
 import io.github.pako25.towerWars.domain.tower.TowerRegistry;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -40,6 +45,10 @@ public final class PluginContext implements AutoCloseable {
     private final JavaPlugin plugin;
     private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService = new PlayerSessionService<>();
     private final ReconnectGraceService reconnectGraceService;
+    private final AbilityRegistry abilityRegistry = AbilityRegistry.builtin();
+    private final AbilityDispatcher abilityDispatcher = new AbilityDispatcher(abilityRegistry);
+    private final StatusEffectService statusEffectService = new StatusEffectService();
+    private MobRegistry mobRegistry;
     private TowerFactory towerFactory;
     private GameManager gameManager;
     private MatchService matchService;
@@ -94,6 +103,29 @@ public final class PluginContext implements AutoCloseable {
     /** Shared-tick coordinator for team reconnect grace windows. */
     public ReconnectGraceService reconnectGraceService() {
         return reconnectGraceService;
+    }
+
+    /** Registry-backed ability multicast dispatcher (P2-02/P2-03). */
+    public AbilityDispatcher abilityDispatcher() {
+        return abilityDispatcher;
+    }
+
+    public AbilityRegistry abilityRegistry() {
+        return abilityRegistry;
+    }
+
+    public StatusEffectService statusEffectService() {
+        return statusEffectService;
+    }
+
+    /** Strict mob definitions derived from mobConfig.yml. */
+    public synchronized MobRegistry mobRegistry() {
+        if (mobRegistry == null) {
+            var mobConfig = CustomConfig.getFileConfiguration("mobConfig");
+            mobRegistry = MobCatalog.fromFlatConfig(
+                    mobConfig == null ? java.util.Map.of() : mobConfig.getValues(true));
+        }
+        return mobRegistry;
     }
 
     /** Content-side tower registry and factory, derived from towerConfig.yml. */
@@ -153,6 +185,7 @@ public final class PluginContext implements AutoCloseable {
     /** Cross-wires collaborators that are created lazily after the game manager. */
     public void wire() {
         gameManager().bindCollaborators(signManager(), partyManager(), projectileDespawnListener());
+        io.github.pako25.towerWars.Arena.TWMob.bindAbilityDispatcher(abilityDispatcher);
     }
 
     @Override
@@ -164,7 +197,9 @@ public final class PluginContext implements AutoCloseable {
         TWPlayer.bindSessionService(null);
         reconnectGraceService.clear();
         Tower.bindFactory(null);
+        io.github.pako25.towerWars.Arena.TWMob.bindAbilityDispatcher(null);
         towerFactory = null;
+        mobRegistry = null;
         gameManager = null;
         matchService = null;
         skillManager = null;

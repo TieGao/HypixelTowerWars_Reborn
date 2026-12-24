@@ -1,4 +1,4 @@
-package io.github.pako25.towerWars.Arena.MobData;
+package io.github.pako25.towerWars.infrastructure.navigation;
 
 import io.github.pako25.towerWars.Arena.TWMob;
 import net.minecraft.world.entity.PathfinderMob;
@@ -14,7 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.ListIterator;
 
-public class MobNavigation {
+public final class NmsPathNavigator implements io.github.pako25.towerWars.application.navigation.NavigationPort {
     private PathNavigation navigation;
     private final ArrayList<Vector> path;
     private final Location trackSpawn;
@@ -25,7 +25,7 @@ public class MobNavigation {
     /** False until a vanilla path was successfully built and handed to the navigator. */
     private boolean navigationStarted = false;
 
-    public MobNavigation(ArrayList<Vector> path, Location trackSpawn, TWMob twMob) {
+    public NmsPathNavigator(ArrayList<Vector> path, Location trackSpawn, TWMob twMob) {
         this.path = path;
         this.trackSpawn = trackSpawn;
         this.twMob = twMob;
@@ -351,6 +351,16 @@ public class MobNavigation {
         return navigationStarted;
     }
 
+    @Override
+    public boolean isNavigationDone() {
+        return navigation == null || navigation.isDone();
+    }
+
+    @Override
+    public void stopNavigation() {
+        if (navigation != null) navigation.stop();
+    }
+
     public boolean isHodiNazaj() {
         return hodiNazaj;
     }
@@ -403,7 +413,7 @@ public class MobNavigation {
 
     private void warn(String message) {
         try {
-            twMob.getTrack().getPlugin().getLogger().warning("MobNavigation: " + message);
+            twMob.getTrack().getPlugin().getLogger().warning("NmsPathNavigator: " + message);
         } catch (RuntimeException ignored) {
             // Never let diagnostics break navigation.
         }

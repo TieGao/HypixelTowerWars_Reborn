@@ -2,6 +2,7 @@ package io.github.pako25.towerWars.Player.Commands;
 
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.GameManagment.GameManager;
+import io.github.pako25.towerWars.GameManagment.MapEventCommand;
 import io.github.pako25.towerWars.GameManagment.MapEventManager;
 import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.application.command.CommandPermissions;

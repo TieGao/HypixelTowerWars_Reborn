@@ -2,7 +2,8 @@ package io.github.pako25.towerWars.Arena;
 
 import io.github.pako25.towerWars.Arena.MobData.MobAbilities.*;
 import io.github.pako25.towerWars.Arena.MobData.MobBuilder;
-import io.github.pako25.towerWars.Arena.MobData.MobNavigation;
+import io.github.pako25.towerWars.application.navigation.NavigationPort;
+import io.github.pako25.towerWars.infrastructure.navigation.NmsPathNavigator;
 import io.github.pako25.towerWars.Arena.MobData.MobState;
 import io.github.pako25.towerWars.Arena.MobData.MobStates;
 import io.github.pako25.towerWars.Audio.GameSounds;
@@ -31,6 +32,17 @@ import java.util.Set;
 import java.util.UUID;
 
 public class TWMob {
+    /** Optional registry-backed multicast dispatcher; legacy ability instances remain authoritative. */
+    private static volatile io.github.pako25.towerWars.content.mob.AbilityDispatcher abilityDispatcher;
+
+    public static void bindAbilityDispatcher(
+            io.github.pako25.towerWars.content.mob.AbilityDispatcher dispatcher) {
+        abilityDispatcher = dispatcher;
+    }
+
+    public static io.github.pako25.towerWars.content.mob.AbilityDispatcher abilityDispatcher() {
+        return abilityDispatcher;
+    }
     private final Mob creature;
     private final Track track;
     private final Location trackSpawn;
@@ -46,7 +58,7 @@ public class TWMob {
     private final NamedTextColor summonerColor;
     private final UUID summonerTrackUUID;
     private final MobStates summonerMobStates;
-    private final MobNavigation mobNavigation;
+    private final NavigationPort mobNavigation;
     private final List<MobAbility> abilities = new ArrayList<>();
     private Mob navigatableMob;
     private final MobType mobType;
@@ -106,7 +118,17 @@ public class TWMob {
                 ? summonerTWPlayer.getTrack().getMobStates() : track.getMobStates();
         this.creature = creature;
         this.navigatableMob = creature;
-        this.mobNavigation = new MobNavigation(path, track.getTrackSpawn(), this);
+        io.github.pako25.towerWars.domain.ownership.EntityOwnership ownership =
+                new io.github.pako25.towerWars.domain.ownership.EntityOwnership(
+                        track.getGame() != null ? track.getGame().getMatchId().toString()
+                                : "track:" + track.getUUID(), "mob");
+        io.github.pako25.towerWars.infrastructure.ownership.EntityOwnershipPdc.tag(
+                creature, track.getPlugin(), ownership);
+        if (navigatableMob != creature) {
+            io.github.pako25.towerWars.infrastructure.ownership.EntityOwnershipPdc.tag(
+                    navigatableMob, track.getPlugin(), ownership);
+        }
+        this.mobNavigation = new NmsPathNavigator(path, track.getTrackSpawn(), this);
         this.mobType = mobType;
         applyAttributes(mobType);
         updateHealthDisplay();
@@ -137,8 +159,9 @@ public class TWMob {
             AOEDodge aoeDodge = (AOEDodge) getAbilityByType(AbilityTypes.AOEDODGE);
             if (aoeDodge != null && aoeDodge.dodge()) return false;
         }
-        OnHitAbility onHitAbility = (OnHitAbility) getAbilityByType(AbilityTypes.HIT);
-        if (onHitAbility != null) onHitAbility.onHit();
+        for (MobAbility ability : getAbilitiesByType(AbilityTypes.HIT)) {
+            if (ability instanceof OnHitAbility onHitAbility) onHitAbility.onHit();
+        }
 
         creature.playHurtAnimation(1);
         int remainingDamage = getAbsorbedDamageFromAbsorbers(damage);
@@ -332,8 +355,7 @@ public class TWMob {
         }
 
         //preveri če je na koncu
-        if (mobNavigation.getNavigation() != null
-                && mobNavigation.getNavigation().isDone()
+        if (mobNavigation.isNavigationDone()
                 && !isHodiNazaj()) {
             // PathNavigation.isDone() is also true when its path is null (for
             // example after stop()/a failed rebuild). Only an actual arrival at
@@ -402,9 +424,8 @@ public class TWMob {
             }
         }
         if (allowAbilities && track.getGame().getTickCounter() % 12 == 0) {
-            TickAbility tickAbility = (TickAbility) getAbilityByType(AbilityTypes.TICK);
-            if (tickAbility != null) {
-                tickAbility.onTick();
+            for (MobAbility ability : getAbilitiesByType(AbilityTypes.TICK)) {
+                if (ability instanceof TickAbility tickAbility) tickAbility.onTick();
             }
         }
     }
@@ -455,8 +476,12 @@ public class TWMob {
         if (!alive) return false;
 
         boolean cancelDespawn = false;
-        DeathAbility deathAbility = (DeathAbility) getAbilityByType(AbilityTypes.DEATH);
-        if (deathAbility != null) cancelDespawn = deathAbility.onDeath(killed);
+        for (MobAbility ability : getAbilitiesByType(AbilityTypes.DEATH)) {
+            if (ability instanceof DeathAbility deathAbility) {
+                // All death abilities execute; any of them may cancel despawn.
+                cancelDespawn |= deathAbility.onDeath(killed);
+            }
+        }
         if (cancelDespawn) return false;
 
         if (navigatableMob != creature) navigatableMob.remove();
@@ -528,18 +553,30 @@ public class TWMob {
     }
 
     private MobAbility getAbilityByType(AbilityTypes abilityType) {
-        if (noSpecialAbilityTimer > 0) return null;
+        return getAbilitiesByType(abilityType).stream().findFirst().orElse(null);
+    }
+
+    /** Interface-multicast lookup: returns every ability matching a trigger type. */
+    private java.util.List<MobAbility> getAbilitiesByType(AbilityTypes abilityType) {
+        if (noSpecialAbilityTimer > 0) return java.util.List.of();
+        java.util.List<MobAbility> matches = new java.util.ArrayList<>();
         for (MobAbility ability : abilities) {
             if (ability.isAbilityType(abilityType)) {
-                return ability;
+                matches.add(ability);
             }
         }
-        return null;
+        return matches;
     }
 
     public void heal(float factor) {
-        TickAbility tickAbility = (TickAbility) getAbilityByType(AbilityTypes.TICK);
-        if (tickAbility instanceof HealAbility) return; //se ne heala če ma sam heal ability
+        // A healer never self-heals (P2-03 DamageRedirectPolicy.canHeal rule).
+        for (MobAbility ability : getAbilitiesByType(AbilityTypes.TICK)) {
+            if (ability instanceof HealAbility
+                    && !io.github.pako25.towerWars.domain.status.DamageRedirectPolicy.canHeal(
+                            String.valueOf(mobType), String.valueOf(mobType))) {
+                return;
+            }
+        }
 
         health += (int) (maxHealth * factor);
         if (health > maxHealth) health = maxHealth;
@@ -623,9 +660,7 @@ public class TWMob {
         if (seconds > stunTimer) {
             stunTimer = seconds;
         }
-        if (mobNavigation.getNavigation() != null) {
-            mobNavigation.getNavigation().stop();
-        }
+        mobNavigation.stopNavigation();
     }
 
     /**
@@ -663,7 +698,7 @@ public class TWMob {
         return mobNavigation.isHodiNazaj();
     }
 
-    public MobNavigation getMobNavigation() {
+    public NavigationPort getMobNavigation() {
         return mobNavigation;
     }
 
@@ -775,9 +810,7 @@ public class TWMob {
 
     public void gameEnd() {
         alive = false;
-        if (mobNavigation.getNavigation() != null) {
-            mobNavigation.getNavigation().stop();
-        }
+        mobNavigation.stopNavigation();
         if (navigatableMob != creature) navigatableMob.remove();
         creature.remove();
     }

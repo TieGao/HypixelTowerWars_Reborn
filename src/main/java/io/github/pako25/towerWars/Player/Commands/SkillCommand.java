@@ -60,10 +60,7 @@ public final class SkillCommand {
         Player player = twPlayer.getPlayer();
         if (!player.hasPermission("towerwars.skill") || twPlayer.isInGame() || twPlayer.isSpectating()) return List.of();
         if (args.length > 1) return List.of();
-        String prefix = args.length == 1 ? args[0].toLowerCase(Locale.ROOT) : "";
-        return Arrays.stream(SkillType.values())
-                .map(SkillType::configKey)
-                .filter(key -> key.startsWith(prefix))
-                .toList();
+        String prefix = args.length == 1 ? args[0] : null;
+        return skillManager.getRegistry().suggestions(prefix);
     }
 }

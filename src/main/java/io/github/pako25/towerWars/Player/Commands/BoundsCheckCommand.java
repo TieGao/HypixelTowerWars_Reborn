@@ -169,16 +169,19 @@ public final class BoundsCheckCommand {
             }
 
             if (world != null) {
-                long cells = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
-                if (cells > 0 && cells <= 250_000L) {
+                long cells = io.github.pako25.towerWars.domain.arena.BoundsBudget.cellCount(minX, maxX, minZ, maxZ);
+                int chunkX0 = (sx + minX) >> 4, chunkX1 = (sx + maxX) >> 4;
+                int chunkZ0 = (sz + minZ) >> 4, chunkZ1 = (sz + maxZ) >> 4;
+                if (cells > 0
+                        && io.github.pako25.towerWars.domain.arena.BoundsBudget.withinAreaBudget(minX, maxX, minZ, maxZ)
+                        && io.github.pako25.towerWars.domain.arena.BoundsBudget.withinChunkBudget(
+                                chunkX0, chunkX1, chunkZ0, chunkZ1)) {
                     // getBlockAt() loads chunks lazily, which is fast in a warm world
                     // but can block the main thread for seconds on a cold one (and
                     // this ran with the whole arena cold: 13s with no output).
                     // Force-load the footprint once, then scan; report the count and
                     // the time it took so a slow map is visible instead of silent.
                     long t0 = System.currentTimeMillis();
-                    int chunkX0 = (sx + minX) >> 4, chunkX1 = (sx + maxX) >> 4;
-                    int chunkZ0 = (sz + minZ) >> 4, chunkZ1 = (sz + maxZ) >> 4;
                     for (int cx = chunkX0; cx <= chunkX1; cx++) {
                         for (int cz = chunkZ0; cz <= chunkZ1; cz++) {
                             world.getChunkAt(cx, cz);

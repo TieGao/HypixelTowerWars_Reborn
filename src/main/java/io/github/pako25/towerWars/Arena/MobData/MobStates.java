@@ -20,6 +20,10 @@ public class MobStates {
 
     private void loadDefaultMobStates() {
         FileConfiguration cfg = CustomConfig.getFileConfiguration("mobConfig");
+        // P2-02: strict catalog validation at startup (unknown ability/tag/key
+        // ids fail loudly with a location-prefixed message instead of silently
+        // skipping the mob's abilities).
+        io.github.pako25.towerWars.domain.mob.MobCatalog.fromFlatConfig(cfg.getValues(true));
 
         for (String key : cfg.getKeys(false)) {
             Material material = Material.valueOf(cfg.getString(key + ".shop_material"));

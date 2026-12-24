@@ -1,11 +1,15 @@
 package io.github.pako25.towerWars.Skill;
 
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.application.skill.SkillItemService;
+import io.github.pako25.towerWars.application.skill.SkillLoreBuilder;
+import io.github.pako25.towerWars.application.skill.SkillLoreBuilder.MenuEntry;
+import io.github.pako25.towerWars.domain.skill.SkillRegistry;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.presentation.menu.MenuClickContext;
 import io.github.pako25.towerWars.presentation.menu.PaginatedMenu;
+import io.github.pako25.towerWars.presentation.menu.Pagination;
 import io.github.pako25.towerWars.util.PdcKeys;
-import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -22,8 +26,9 @@ import java.util.UUID;
 /**
  * Paginated chest GUI for choosing one of the player skills. Only opened
  * outside a game; the click handler re-checks that rule before changing the
- * selection. Skills are placed dynamically into the 45 content slots, so any
- * number of skills (including a sixth) renders without truncation.
+ * selection. Entries are derived dynamically from {@link SkillRegistry} via
+ * {@link SkillLoreBuilder}, so any number of skills (including a sixth)
+ * renders and paginates through {@link Pagination} without truncation.
  */
 public class SkillMenuInventory extends PaginatedMenu {
 
@@ -45,46 +50,31 @@ public class SkillMenuInventory extends PaginatedMenu {
     public void loadInventory() {
         Player player = twPlayer.getPlayer();
         SkillManager manager = twPlayer.getSkillManager();
-        SkillType selected = manager.getActiveSkill(twPlayer);
-        SkillType[] skills = SkillType.values();
-        List<ItemStack> entries = new ArrayList<>();
+        SkillRegistry registry = manager.getRegistry();
+        List<MenuEntry> entries = SkillLoreBuilder.menuEntries(
+                registry, manager.getConfigAccess(), manager.getActiveSkillId(twPlayer));
+        resetPagination(Pagination.totalPages(entries.size()));
+        List<ItemStack> items = new ArrayList<>();
 
-        for (SkillType skill : skills) {
-            ItemStack item = new ItemStack(iconFor(skill), 1);
+        for (MenuEntry entry : entries) {
+            ItemStack item = new ItemStack(iconFor(entry.iconMaterial()), 1);
             ItemMeta meta = item.getItemMeta();
             if (meta != null) {
-                meta.displayName(Lang.c(player, skill.nameKey()));
-                List<Component> lore = new ArrayList<>();
-                lore.add(Lang.c(player, skill.descriptionKey()));
-                lore.add(Component.empty());
-                lore.add(Lang.c(player, "skill.menu.cooldown", manager.getCooldownSeconds(skill)));
-                if (skill == selected) {
-                    lore.add(Lang.c(player, "skill.menu.selected"));
-                }
-                if (!manager.isEnabled(skill)) {
-                    lore.add(Lang.c(player, "skill.menu.disabled"));
-                } else if (skill != selected) {
-                    lore.add(Lang.c(player, "skill.menu.click_select"));
-                }
-                meta.lore(lore);
+                meta.displayName(Lang.c(player, entry.definition().nameKey()));
+                meta.lore(SkillItemService.renderLore(player, SkillLoreBuilder.menuLore(entry)));
                 PdcKeys.Storage.writeString(meta.getPersistentDataContainer(), plugin,
-                        PdcKeys.SKILL_TYPE, skill.name());
+                        PdcKeys.SKILL_TYPE, entry.id());
                 item.setItemMeta(meta);
             }
             PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_SKILL_SELECT, ownerUuid, getMenuId());
-            entries.add(item);
+            items.add(item);
         }
-        renderContent(entries);
+        renderContent(items);
     }
 
-    private static Material iconFor(SkillType skill) {
-        return switch (skill) {
-            case FIREBALL -> Material.FIRE_CHARGE;
-            case FREEZE -> Material.PACKED_ICE;
-            case NUKE -> Material.TNT;
-            case COSMIC_ANOMALY -> Material.ENDER_EYE;
-            case OVERCHARGE -> Material.REDSTONE_TORCH;
-        };
+    private static Material iconFor(String materialName) {
+        Material icon = Material.matchMaterial(materialName);
+        return icon == null ? Material.BLAZE_ROD : icon;
     }
 
     @Override
@@ -116,10 +106,11 @@ public class SkillMenuInventory extends PaginatedMenu {
     public void itemClick(@Nullable ItemStack clicked) {
         if (clicked == null || clicked.getItemMeta() == null) return;
         String raw = PdcKeys.Storage.readItemString(clicked, plugin, PdcKeys.SKILL_TYPE);
-        SkillType skill = SkillType.fromString(raw);
-        if (skill == null) return;
-
-        boolean changed = twPlayer.getSkillManager().selectSkill(twPlayer, skill);
+        if (raw == null) return;
+        SkillManager manager = twPlayer.getSkillManager();
+        boolean changed = manager.getRegistry().contains(raw)
+                ? manager.selectSkillById(twPlayer, raw)
+                : manager.selectSkill(twPlayer, SkillType.fromString(raw));
         if (changed) {
             loadInventory();
         } else if (twPlayer.isInGame()) {

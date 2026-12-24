@@ -350,7 +350,7 @@ public class Game {
         List<NamedTextColor> colors = gameManager.getAllColors();
         if (lane < 0 || lane >= colors.size()) return Component.text(String.valueOf(lane));
         NamedTextColor color = colors.get(lane);
-        return Component.text(Sidebar.colorName(twPlayer.getPlayer(), color), color);
+        return Sidebar.colorNameComponent(twPlayer.getPlayer(), color);
     }
 
     /** @return zero-based lane of the clicked wool selector, or -1 */
@@ -564,7 +564,7 @@ public class Game {
                     if (!member.isOnline()) continue;
                     Player player = member.getPlayer();
                     player.sendMessage(Lang.c(player, "game.lane_lost",
-                            Component.text(Sidebar.colorName(player, deadColor), deadColor)));
+                            Sidebar.colorNameComponent(player, deadColor)));
                 }
             }
         }
@@ -748,6 +748,13 @@ public class Game {
         preparing = false;
         preparingPlayers.clear();
         selectedTeams.clear();
+        if (preparationLobby != null) {
+            try {
+                preparationLobby.teardown();
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Preparation lobby teardown failed in '" + arenaName + "': " + ex);
+            }
+        }
         preparationLobby = null;
         // Tracks that never reached their normal close path (partial start or
         // internal error) must still remove their entities and release players.
@@ -762,6 +769,12 @@ public class Game {
         try {
             releaseSpectators();
         } finally {
+            try {
+                io.github.pako25.towerWars.bootstrap.PluginContext.currentOrNull()
+                        .mapEventManager().closeGame(this);
+            } catch (RuntimeException ignored) {
+                // Map-event cleanup must never prevent releasing the arena.
+            }
             // Even if a spectator could not be restored, free the arena so the
             // next match can start.
             gameManager.gameEnd(arenaName, this);

@@ -8,7 +8,6 @@ import io.github.pako25.towerWars.bootstrap.PluginContext;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Editor.ArenaEditor;
-import io.github.pako25.towerWars.Editor.EditorBlockHighlight;
 import io.github.pako25.towerWars.Editor.EditorClickListener;
 import io.github.pako25.towerWars.GameManagment.ArenaBattlefieldCleaner;
 import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
@@ -18,11 +17,11 @@ import io.github.pako25.towerWars.GameManagment.PreparationListener;
 import io.github.pako25.towerWars.GameManagment.SignManager;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.Commands.MainCommand;
-import io.github.pako25.towerWars.Player.HighlightBlock;
 import io.github.pako25.towerWars.Player.Listeners.*;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.presentation.menu.MenuListener;
+import io.github.pako25.towerWars.presentation.hud.HighlightService;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -32,8 +31,7 @@ public class TowerWars {
     private static TowerWars towerWars;
     private final JavaPlugin plugin;
 
-    private HighlightBlock highlightBlock;
-    private EditorBlockHighlight editorBlockHighlight;
+    private HighlightService highlightService;
 
     public static TowerWars initialiseInstance(JavaPlugin plugin) {
         PluginContext.initialise(plugin);
@@ -67,9 +65,10 @@ public class TowerWars {
 
     private void instantiateSingletons() {
         PluginContext.get().towerFactory();
+        PluginContext.get().mobRegistry();
         PluginContext.get().wire();
-        highlightBlock = HighlightBlock.HighlightBlockFactory();
-        editorBlockHighlight = EditorBlockHighlight.EditorBlockHighlightFactory();
+        highlightService = new HighlightService(PluginContext.get().sessionService());
+        highlightService.start();
         GameManager gameManager = PluginContext.get().gameManager();
         ArenaEditor.generateInstructionsBook();
 
@@ -156,10 +155,7 @@ public class TowerWars {
 
     public void cleanup() {
         safe("highlight", () -> {
-            if (highlightBlock != null) highlightBlock.stop();
-        });
-        safe("editor highlight", () -> {
-            if (editorBlockHighlight != null) editorBlockHighlight.stop();
+            if (highlightService != null) highlightService.stop();
         });
         safe("games", () -> PluginContext.get().gameManager().cancelAllGames());
         safe("map events", () -> PluginContext.get().mapEventManager().stop());

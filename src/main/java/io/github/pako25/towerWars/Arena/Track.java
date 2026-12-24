@@ -36,7 +36,11 @@ public class Track {
     private final Location trackSpawn;
     /** Optional arena {@code playerSpawn: [x, y, z]}; null = legacy trackSpawn + 2. */
     private final Location playerSpawn;
-    private final Map<Location, Tower> placedTowers = new HashMap<>();
+    private final Map<io.github.pako25.towerWars.domain.ownership.BlockKey, Tower> placedTowers = new HashMap<>();
+
+    private static io.github.pako25.towerWars.domain.ownership.BlockKey key(Location location) {
+        return io.github.pako25.towerWars.infrastructure.ownership.BlockKeys.of(location);
+    }
     private final ArrayList<ArrayList<Vector>> paths = new ArrayList<>();
     private final Set<TWMob> activeMobs = new HashSet<>();
     private final MobQueue mobQueue = new MobQueue();
@@ -378,7 +382,7 @@ public class Track {
                 if (!member.isOnline()) continue;
                 Player player = member.getPlayer();
                 player.sendMessage(Lang.c(player, "track.lost_two",
-                        Component.text(Sidebar.colorName(player, summonerColor), summonerColor),
+                        Sidebar.colorNameComponent(player, summonerColor),
                         DisplayNames.mob(player, causeType, mobFallbackName(causeType))));
             }
         } else {
@@ -389,7 +393,7 @@ public class Track {
                 if (!member.isOnline()) continue;
                 Player player = member.getPlayer();
                 player.sendMessage(Lang.c(player, "track.gave_one",
-                        Component.text(Sidebar.colorName(player, summonerColor), summonerColor)));
+                        Sidebar.colorNameComponent(player, summonerColor)));
             }
         }
         // Original player report: losing a life has a sound (missing on 1.16
@@ -439,7 +443,7 @@ public class Track {
         }
         Tower tower = Tower.summonTower(location, towerType, level, prestige, this);
         if (tower != null) {
-            placedTowers.put(location, tower);
+            placedTowers.put(key(location), tower);
             playSound(SoundCue.TOWER_PLACE);
             return true;
         }
@@ -455,14 +459,14 @@ public class Track {
         if (!alive || location == null || trackSpawn.getWorld() == null) return false;
         if (location.getWorld() == null || !location.getWorld().equals(trackSpawn.getWorld())) return false;
         if (!isLocationInsideTrackBounds(location)) return false;
-        if (placedTowers.containsKey(location)) return false;
+        if (placedTowers.containsKey(key(location))) return false;
         return hasSpaceLeft();
     }
 
     /** True when {@code tower} is still the live registered tower at its location. */
     public boolean isTowerActive(Tower tower) {
         if (tower == null) return false;
-        return placedTowers.get(tower.getLocation()) == tower && !tower.isSold();
+        return placedTowers.get(key(tower.getLocation())) == tower && !tower.isSold();
     }
 
     /**
@@ -499,9 +503,9 @@ public class Track {
         // nulled the player's game reference.
         if (!alive) return;
         boolean noMobs = activeMobs.isEmpty();
-        for (Map.Entry<Location, Tower> entry : placedTowers.entrySet()) {
-            Location location = entry.getKey();
+        for (Map.Entry<io.github.pako25.towerWars.domain.ownership.BlockKey, Tower> entry : placedTowers.entrySet()) {
             Tower tower = entry.getValue();
+            Location location = tower.getLocation();
             if (tower instanceof io.github.pako25.towerWars.content.tower.SupportTower support) {
                 support.buffTowers();
                 continue;
@@ -546,14 +550,14 @@ public class Track {
     }
 
     public boolean isBlockOccupiedByTower(Location targetBlock) {
-        return placedTowers.containsKey(targetBlock);
+        return placedTowers.containsKey(key(targetBlock));
     }
 
     public void cleanupSoldTower(Tower tower) {
         // Ownership-safe removal first: two menus selling the same tower, or a
         // stale menu pointing at a tower that was already replaced, must never
         // refund twice or delete the new tower registered at that location.
-        if (!placedTowers.remove(tower.getLocation(), tower)) {
+        if (!placedTowers.remove(key(tower.getLocation()), tower)) {
             return;
         }
         // Only a tower the player sells while the lane is still alive is
@@ -684,7 +688,7 @@ public class Track {
             } catch (RuntimeException ex) {
                 plugin.getLogger().warning("Tower cleanup failed in '" + arenaName
                         + "' at " + tower.getLocation() + ": " + ex);
-                placedTowers.remove(tower.getLocation());
+                placedTowers.remove(key(tower.getLocation()));
             }
         }
         placedTowers.clear();
@@ -712,7 +716,11 @@ public class Track {
     }
 
     public Map<Location, Tower> getTowers() {
-        return placedTowers;
+        Map<Location, Tower> view = new LinkedHashMap<>();
+        for (Tower tower : placedTowers.values()) {
+            view.put(tower.getLocation(), tower);
+        }
+        return Collections.unmodifiableMap(view);
     }
 
     public Set<TWMob> getActiveMobs() {
@@ -812,7 +820,7 @@ public class Track {
             if (!member.isOnline()) continue;
             Player player = member.getPlayer();
             player.sendMessage(Lang.c(player, "track.stole_one",
-                    Component.text(Sidebar.colorName(player, fromColor), fromColor),
+                    Sidebar.colorNameComponent(player, fromColor),
                     DisplayNames.mob(player, causeType, fallback)));
         }
         lives++;
