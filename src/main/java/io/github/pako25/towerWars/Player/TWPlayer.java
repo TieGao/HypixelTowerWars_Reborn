@@ -108,7 +108,14 @@ public class TWPlayer {
         TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager);
         TWPlayerMap.put(player.getUniqueId(), TWPlayer);
         PlayerSnapshot pending = PENDING_LOBBY_SNAPSHOTS.remove(player.getUniqueId());
-        if (pending != null) pending.restore(player);
+        if (pending != null) {
+            try {
+                pending.restore(player);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Could not restore pending lobby snapshot for "
+                        + player.getName() + ": " + ex);
+            }
+        }
         PlayerStats.getStats(player.getUniqueId());
         return TWPlayer;
     }
