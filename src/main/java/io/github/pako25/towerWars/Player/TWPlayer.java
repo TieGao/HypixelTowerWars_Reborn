@@ -43,6 +43,8 @@ import java.util.*;
 
 public class TWPlayer {
     private static final Map<UUID, TWPlayer> TWPlayerMap = new HashMap<>();
+    /** Snapshots that could not be applied because the player went offline. */
+    private static final Map<UUID, PlayerSnapshot> PENDING_LOBBY_SNAPSHOTS = new HashMap<>();
 
     private PlaceTowerInventory placeTowerInventory;
     private SummonMobInventory summonMobInventory;
@@ -105,6 +107,8 @@ public class TWPlayer {
                                        SkillManager skillManager, AutoSummonManager autoSummonManager) {
         TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager);
         TWPlayerMap.put(player.getUniqueId(), TWPlayer);
+        PlayerSnapshot pending = PENDING_LOBBY_SNAPSHOTS.remove(player.getUniqueId());
+        if (pending != null) pending.restore(player);
         PlayerStats.getStats(player.getUniqueId());
         return TWPlayer;
     }
@@ -734,10 +738,25 @@ public class TWPlayer {
      */
     public void restoreSessionSnapshot() {
         PlayerSnapshot snapshot = sessionSnapshot;
-        sessionSnapshot = null;
-        if (snapshot != null) {
-            snapshot.restore(player);
+        if (snapshot == null) return;
+        if (player == null) {
+            sessionSnapshot = null;
+            return;
         }
+        if (!player.isOnline()) {
+            // The disconnect path already emptied the outgoing player data;
+            // keep the snapshot for the next login instead of dropping it.
+            PENDING_LOBBY_SNAPSHOTS.put(player.getUniqueId(), snapshot);
+            sessionSnapshot = null;
+            return;
+        }
+        sessionSnapshot = null;
+        snapshot.restore(player);
+    }
+
+    /** Clears cross-session state on plugin disable. */
+    public static void clearPendingSnapshots() {
+        PENDING_LOBBY_SNAPSHOTS.clear();
     }
 
     public boolean hasSessionSnapshot() {
@@ -749,7 +768,9 @@ public class TWPlayer {
      * internal error): releases active game state and restores the snapshot.
      */
     public void abortGame() {
-        releaseActiveGameState();
+        if (inGame || preparing || spectating) {
+            releaseActiveGameState();
+        }
         restoreSessionSnapshot();
     }
 
@@ -901,9 +922,12 @@ public class TWPlayer {
         player.removePotionEffect(PotionEffectType.SLOWNESS);
         player.removePotionEffect(PotionEffectType.BLINDNESS);
         player.removePotionEffect(PotionEffectType.JUMP_BOOST);
+        // Do NOT consume/restore the full session snapshot here: the editor
+        // session is still active and must keep its pre-editor snapshot for
+        // the final save/discard/quit path. Only the temporary freeze state is
+        // undone.
         if (sessionSnapshot != null) {
-            sessionSnapshot.restore(player);
-            sessionSnapshot = null;
+            player.setGameMode(sessionSnapshot.getGameMode());
         } else if (player.getPreviousGameMode() != null) {
             player.setGameMode(player.getPreviousGameMode());
         }

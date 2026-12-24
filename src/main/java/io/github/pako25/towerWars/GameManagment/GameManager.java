@@ -32,6 +32,8 @@ public class GameManager {
     private SignManager signManager;
     private PartyManager partyManager;
     private ProjectileDespawnListener projectileDespawnListener;
+    /** Arenas currently owned by an open editor session. */
+    private final Set<String> editingArenas = new HashSet<>();
 
     private GameManager() {
         this.plugin = CustomConfig.getPlugin();
@@ -98,36 +100,36 @@ public class GameManager {
      * Legacy entry point used by signs: joins the queue that is already waiting
      * for this arena, or the default mode when the arena has no queue yet.
      */
-    public void joinQueue(TWPlayer twPlayer, String arenaName) {
+    public boolean joinQueue(TWPlayer twPlayer, String arenaName) {
         GameQueue existing = getQueueForArena(arenaName);
         TeamMode mode = existing != null ? existing.getMode() : resolveDefaultMode();
-        joinQueue(twPlayer, arenaName, mode);
+        return joinQueue(twPlayer, arenaName, mode);
     }
 
-    public void joinQueue(TWPlayer twPlayer, String arenaName, TeamMode mode) {
-        if (twPlayer == null) return;
+    public boolean joinQueue(TWPlayer twPlayer, String arenaName, TeamMode mode) {
+        if (twPlayer == null) return false;
         // Single gate: every command, sign and party path must start from a
         // completely idle session. This is the one place that decides whether
         // a player may enter a queue, so cross-session state stacking
         // (inGame + inLobby, preparing + queued, editor + queue) is impossible.
         if (!twPlayer.isIdle()) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.already_in_game"));
-            return;
+            return false;
         }
         if (mode == null) mode = TeamMode.SOLO;
         if (mode == TeamMode.TEAM && !isTeamModeEnabled()) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.disabled"));
-            return;
+            return false;
         }
 
         if (!(arenaExists(arenaName) && isArenaFree(arenaName))) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
-            return;
+            return false;
         }
 
         if (isPlayerInQueue(twPlayer)) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.already_in_queue"));
-            return;
+            return false;
         }
 
         // One arena = one mode: a solo queue blocks a team queue for the same
@@ -137,7 +139,7 @@ public class GameManager {
             Component modeName = Lang.c(twPlayer.getPlayer(),
                     otherModeQueue.getMode() == TeamMode.TEAM ? "teams.mode_team" : "teams.mode_solo");
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.arena_other_mode", modeName));
-            return;
+            return false;
         }
 
         String key = GameQueue.queueKey(arenaName, mode);
@@ -153,7 +155,8 @@ public class GameManager {
                 queue.remove(key);
             }
         }
-        signManager.updateSigns();
+        if (signManager != null) signManager.updateSigns();
+        return true;
     }
 
     public void leaveQueue(TWPlayer twPlayer) {
@@ -202,7 +205,10 @@ public class GameManager {
     public UUID joinQueueBatch(List<TWPlayer> members, String arenaName, TeamMode mode) {
         if (members == null || members.isEmpty()) return null;
         for (TWPlayer member : members) {
-            if (member == null) return members.get(0).getPlayer().getUniqueId();
+            if (member == null) {
+                TWPlayer first = members.get(0);
+                return first == null || first.getPlayer() == null ? UUID.randomUUID() : first.getPlayer().getUniqueId();
+            }
             if (!member.isIdle()) return member.getPlayer().getUniqueId();
         }
         if (!arenaExists(arenaName) || !isArenaFree(arenaName)) {
@@ -212,8 +218,32 @@ public class GameManager {
         if (existing != null && existing.getMaxPlayers() - existing.getPlayers().size() < members.size()) {
             return members.get(0).getPlayer().getUniqueId();
         }
+        List<TWPlayer> joined = new ArrayList<>();
         for (TWPlayer member : members) {
-            joinQueue(member, arenaName, mode);
+            if (!joinQueue(member, arenaName, mode)) {
+                for (TWPlayer prior : joined) {
+                    try {
+                        leaveQueue(prior);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                return member.getPlayer() == null ? UUID.randomUUID() : member.getPlayer().getUniqueId();
+            }
+            joined.add(member);
+        }
+        // A full queue can synchronously start (or fail to start) a game. Treat
+        // anyone who ended up neither queued nor in preparation/game as a
+        // failed batch rather than reporting a false success to the party.
+        for (TWPlayer member : members) {
+            if (!member.isInLobby() && !member.isPreparing() && !member.isInGame()) {
+                for (TWPlayer prior : joined) {
+                    try {
+                        leaveQueue(prior);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                return member.getPlayer() == null ? UUID.randomUUID() : member.getPlayer().getUniqueId();
+            }
         }
         return null;
     }
@@ -286,20 +316,36 @@ public class GameManager {
     private void startGame(String queueKey) {
         GameQueue q = queue.get(queueKey);
         if (q == null) return;
+        Game game = null;
         try {
-            Game game = new Game(q.getPlayers(), q.getArenaName(), q.getMode(), q.getTeamSize(), this);
+            game = new Game(q.getPlayers(), q.getArenaName(), q.getMode(), q.getTeamSize(), this);
             gameMap.put(q.getArenaName(), game);
             q.cancelCountdown(false);
-            signManager.updateSigns();
+            if (signManager != null) signManager.updateSigns();
         } catch (Exception e) {
             plugin.getLogger().severe("Could not initialise a new game inside " + q.getArenaName() + " for the following reason: ");
             plugin.getLogger().severe(e.toString());
             e.printStackTrace();
+            // The constructor may have succeeded and the failure come from the
+            // bookkeeping after it (sign refresh). Never leave a half-registered
+            // game ticking and holding the arena.
+            if (game != null) {
+                try {
+                    game.cancelGame();
+                } catch (RuntimeException cancelFailure) {
+                    plugin.getLogger().severe("Could not cancel failed game in '" + q.getArenaName() + "': " + cancelFailure);
+                }
+                gameMap.remove(q.getArenaName(), game);
+            }
             q.cancelCountdown(false);
             for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
                 twPlayer.setInLobby(false);
                 twPlayer.clearBossBar();
-                twPlayer.restoreSessionSnapshot();
+                try {
+                    twPlayer.abortGame();
+                } catch (RuntimeException abortFailure) {
+                    twPlayer.restoreSessionSnapshot();
+                }
                 if (twPlayer.getPlayer().isOnline()) {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
                 }
@@ -355,7 +401,7 @@ public class GameManager {
 
     public void gameEnd(String arenaName) {
         gameMap.remove(arenaName);
-        signManager.updateSigns();
+        if (signManager != null) signManager.updateSigns();
     }
 
     /**
@@ -365,12 +411,26 @@ public class GameManager {
      */
     public void gameEnd(String arenaName, Game expected) {
         if (gameMap.remove(arenaName, expected)) {
-            signManager.updateSigns();
+            if (signManager != null) signManager.updateSigns();
         }
     }
 
     public boolean isArenaFree(String arenaName) {
-        return !gameMap.containsKey(arenaName);
+        return !gameMap.containsKey(arenaName) && !editingArenas.contains(arenaName);
+    }
+
+    /** Registers an arena as editor-owned so no match can start there. */
+    public boolean beginEditing(String arenaName) {
+        if (gameMap.containsKey(arenaName)) return false;
+        return editingArenas.add(arenaName);
+    }
+
+    public void endEditing(String arenaName) {
+        editingArenas.remove(arenaName);
+    }
+
+    public boolean isArenaBeingEdited(String arenaName) {
+        return editingArenas.contains(arenaName);
     }
 
     /** Snapshot of all running games (used by the optional map-event scheduler). */
@@ -415,7 +475,7 @@ public class GameManager {
             game.cancelGame();
         }
         gameMap.clear();
-        signManager.updateSigns();
+        if (signManager != null) signManager.updateSigns();
     }
 
     public List<String> getAllArenas() {

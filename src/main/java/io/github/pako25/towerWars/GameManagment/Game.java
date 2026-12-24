@@ -557,7 +557,12 @@ public class Game {
                 }
             }
         }
-        if (trackList.size() == 1 && tickCounter < maxTime * 4) {
+        // Only a genuine last-lane-standing result may trigger the victory
+        // path. During a timeout/shutdown/admin abort every track is closed by
+        // finishAllTracks(), which has already set matchEnding/cancelled; a
+        // second "last lane" pass here would overwrite the reason and award a
+        // win to the last track on an unranked ending.
+        if (!matchEnding && !cancelled && trackList.size() == 1 && tickCounter < maxTime * 4) {
             gameEnd();
         } else if (!trackList.isEmpty()) {
             // 0.3.1/0.4: "The re-stock speed is increased over time as well as
@@ -620,6 +625,7 @@ public class Game {
     }
 
     private void gameEnd() {
+        if (cleanedUp || matchEnding || cancelled) return;
         endReason = GameEndReason.LAST_LANE_STANDING;
         try {
             if (!trackList.isEmpty()) {
@@ -708,10 +714,29 @@ public class Game {
         cleanedUp = true;
         matchEnding = true;
         if (gameTicker != null) gameTicker.cancel();
+        // Release anyone still in the preparation lobby before dropping the
+        // list; otherwise a start failure can leave isPreparing()==true with no
+        // game object to ever clear it.
+        for (TWPlayer preparingPlayer : new ArrayList<>(preparingPlayers)) {
+            try {
+                preparingPlayer.exitPreparation(true);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Preparation cleanup failed in '" + arenaName + "': " + ex);
+            }
+        }
         preparing = false;
         preparingPlayers.clear();
         selectedTeams.clear();
         preparationLobby = null;
+        // Tracks that never reached their normal close path (partial start or
+        // internal error) must still remove their entities and release players.
+        for (Track track : new ArrayList<>(trackList)) {
+            try {
+                if (track.isAlive()) track.abort();
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Track abort during cleanup failed in '" + arenaName + "': " + ex);
+            }
+        }
         trackList.clear();
         try {
             releaseSpectators();

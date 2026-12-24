@@ -20,6 +20,7 @@ import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.Commands.MainCommand;
 import io.github.pako25.towerWars.Player.HighlightBlock;
 import io.github.pako25.towerWars.Player.Listeners.*;
+import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -173,6 +174,7 @@ public class TowerWars {
             // close is the one step that must always be attempted last.
             PluginContext context = PluginContext.currentOrNull();
             if (context != null) context.close();
+            TWPlayer.clearPendingSnapshots();
             towerWars = null;
         }
     }

@@ -67,6 +67,10 @@ public final class PlayerSnapshot {
         return restored;
     }
 
+    public GameMode getGameMode() {
+        return gameMode;
+    }
+
     public Location getLocation() {
         return location == null ? null : location.clone();
     }
@@ -77,8 +81,10 @@ public final class PlayerSnapshot {
      */
     public void restore(Player player) {
         if (restored || player == null) return;
-        restored = true;
+        // Do not consume the snapshot for an offline player: the caller stores
+        // it as a pending login snapshot and applies it on the next join.
         if (!player.isOnline()) return;
+        restored = true;
 
         PlayerInventory inventory = player.getInventory();
         inventory.clear();

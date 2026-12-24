@@ -72,7 +72,16 @@ public class ArenaEditor {
                 return;
             }
         }
-        EditorList.add(new ArenaEditor(arenaName, twPlayer, gameManager));
+        if (!gameManager.beginEditing(arenaName)) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "arena.configure.in_game"));
+            return;
+        }
+        try {
+            EditorList.add(new ArenaEditor(arenaName, twPlayer, gameManager));
+        } catch (RuntimeException ex) {
+            gameManager.endEditing(arenaName);
+            throw ex;
+        }
     }
 
     /**
@@ -471,6 +480,7 @@ public class ArenaEditor {
     /** Clears per-session state without touching the saved configuration. */
     private void detachFromPlayer() {
         clearMaterialPrompt();
+        gameManager.endEditing(arenaName);
         twPlayer.setInEditor(false);
         twPlayer.setActiveArenaEditor(null);
         Player player = twPlayer.getPlayer();

@@ -41,6 +41,7 @@ public class SignManager implements Listener {
     public void start() {
         FileConfiguration cfg = CustomConfig.getFileConfiguration("managedSigns");
         managedSigns.clear();
+        boolean parsed = true;
         try {
             List<Location> signLocations = new ArrayList<>();
             List<?> locationsRaw = cfg.getList("locations");
@@ -82,11 +83,14 @@ public class SignManager implements Listener {
                 }
             }
         } catch (RuntimeException e) {
+            parsed = false;
             CustomConfig.getPlugin().getLogger().severe(
                     "Could not parse managedSigns.yml; sign features are disabled until it is fixed: " + e);
         }
         updateSigns();
-        saveManagedSigns();
+        // Never rewrite a file that failed to parse: an empty in-memory list
+        // would permanently erase every managed-sign entry on disk.
+        if (parsed) saveManagedSigns();
     }
 
     private static int toInt(Object value) {
