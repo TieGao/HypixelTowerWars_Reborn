@@ -30,6 +30,14 @@ import java.util.NoSuchElementException;
 public class EditorOptionsInventory implements InventoryHolder {
 
     private static final String MATERIAL_LIST_URL = "https://hub.spigotmc.org/javadocs/spigot/org/bukkit/Material.html";
+    private static final int INVENTORY_SIZE = 45;
+    private static final int SLOT_WORLD_NAME = 11;
+    private static final int SLOT_TRACK_SPAWNS = 13;
+    private static final int SLOT_TRACK_BOUNDS = 15;
+    private static final int SLOT_TRACK_PATHS = 28;
+    private static final int SLOT_ENABLED = 34;
+    private static final int SLOT_LOBBY_SPAWN = 30;
+    private static final int SLOT_TOWER_BLOCK = 32;
 
     private final Inventory inventory;
     private final TWPlayer twPlayer;
@@ -38,9 +46,10 @@ public class EditorOptionsInventory implements InventoryHolder {
 
     public EditorOptionsInventory(JavaPlugin plugin, TWPlayer twPlayer, ArenaEditor arenaEditor) {
         this.arenaEditor = arenaEditor;
-        this.inventory = plugin.getServer().createInventory(this, 45);
         this.twPlayer = twPlayer;
         this.plugin = plugin;
+        this.inventory = plugin.getServer().createInventory(this, INVENTORY_SIZE,
+                Lang.c(twPlayer.getPlayer(), "editor.item.options.name"));
         loadInventory();
     }
 
@@ -65,7 +74,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         worldNameItemMeta.lore(worldNameLoreComponents);
         worldNameItem.setItemMeta(worldNameItemMeta);
-        inventory.setItem(11, worldNameItem);
+        inventory.setItem(SLOT_WORLD_NAME, worldNameItem);
 
         //TRACK SPAWNS
         ItemStack trackSpawnsItem = new ItemStack(Material.GOLD_BLOCK, 1);
@@ -87,7 +96,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         trackSpawnsItemMeta.lore(trackSpawnsLoreComponents);
         trackSpawnsItem.setItemMeta(trackSpawnsItemMeta);
-        inventory.setItem(13, trackSpawnsItem);
+        inventory.setItem(SLOT_TRACK_SPAWNS, trackSpawnsItem);
 
         //TRACK BOUNDS
         ItemStack trackBoundsItem = new ItemStack(Material.OAK_FENCE);
@@ -114,7 +123,7 @@ public class EditorOptionsInventory implements InventoryHolder {
         } else {
             for (Vector trackBound : arenaEditor.getTrackBounds()) {
                 if (trackBound == null) continue;
-                Location trackBoundLocation = firstTrackSpawn.add(trackBound);
+                Location trackBoundLocation = firstTrackSpawn.clone().add(trackBound);
                 trackBoundsLoreComponents.add(Lang.c(player, "editor.options.track_bounds.entry",
                         trackBoundLocation.getBlockX() + " " + trackBoundLocation.getBlockY() + " " + trackBoundLocation.getBlockZ()));
             }
@@ -122,7 +131,7 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         trackBoundsItemMeta.lore(trackBoundsLoreComponents);
         trackBoundsItem.setItemMeta(trackBoundsItemMeta);
-        inventory.setItem(15, trackBoundsItem);
+        inventory.setItem(SLOT_TRACK_BOUNDS, trackBoundsItem);
 
         //TRACK PATHS
         ItemStack trackPathsItem = new ItemStack(Material.RAIL);
@@ -153,17 +162,17 @@ public class EditorOptionsInventory implements InventoryHolder {
 
         trackPathsItemMeta.lore(trackPathsLoreComponents);
         trackPathsItem.setItemMeta(trackPathsItemMeta);
-        inventory.setItem(28, trackPathsItem);
+        inventory.setItem(SLOT_TRACK_PATHS, trackPathsItem);
 
         //ENABLED
         ItemStack trackEnabledItem = new ItemStack(arenaEditor.isArenaEnabled() ? Material.GREEN_WOOL : Material.RED_WOOL);
-        ItemMeta trackEnabledItemMeta = trackBoundsItem.getItemMeta();
+        ItemMeta trackEnabledItemMeta = trackEnabledItem.getItemMeta();
         trackEnabledItemMeta.displayName(Lang.c(player, "editor.options.enabled.name"));
         trackEnabledItemMeta.lore(List.of(Lang.c(player, arenaEditor.isArenaEnabled()
                 ? "editor.options.enabled.lore_enabled"
                 : "editor.options.enabled.lore_disabled")));
         trackEnabledItem.setItemMeta(trackEnabledItemMeta);
-        inventory.setItem(34, trackEnabledItem);
+        inventory.setItem(SLOT_ENABLED, trackEnabledItem);
 
         //LOBBY SPAWN
         ItemStack arenaLobbySpawnItem = new ItemStack(Material.GLASS);
@@ -179,7 +188,7 @@ public class EditorOptionsInventory implements InventoryHolder {
                         : Lang.c(player, "editor.options.lobby_spawn.location_unset")
         ));
         arenaLobbySpawnItem.setItemMeta(arenaLobbySpawnItemMeta);
-        inventory.setItem(30, arenaLobbySpawnItem);
+        inventory.setItem(SLOT_LOBBY_SPAWN, arenaLobbySpawnItem);
 
         //TOWER BLOCK
         ItemStack towerBlockItem = new ItemStack(Material.COBBLESTONE);
@@ -196,7 +205,7 @@ public class EditorOptionsInventory implements InventoryHolder {
         towerBlockLoreComponents.addAll(Lang.list(player, "editor.options.tower_block.description"));
         towerBlockItemMeta.lore(towerBlockLoreComponents);
         towerBlockItem.setItemMeta(towerBlockItemMeta);
-        inventory.setItem(32, towerBlockItem);
+        inventory.setItem(SLOT_TOWER_BLOCK, towerBlockItem);
     }
 
     @Override
@@ -329,12 +338,21 @@ public class EditorOptionsInventory implements InventoryHolder {
                                     .hoverEvent(HoverEvent.showText(Component.text(MATERIAL_LIST_URL)));
                             player.sendMessage(Lang.c(player, "editor.material.invalid_list", materialLink));
                         }
-                        twPlayer.unfreeze();
+                        arenaEditor.endMaterialPromptAndUnfreeze();
                         return END_OF_CONVERSATION;
                     }
                 };
                 Conversation conversation = new Conversation(plugin, player, prompt);
-                player.beginConversation(conversation);
+                // Also fires for /quit, plugin disable and any other abandonment;
+                // normal completion is handled by acceptInput above. The guard in
+                // endMaterialPromptAndUnfreeze() makes the second call a no-op.
+                conversation.addConversationAbandonedListener(event -> arenaEditor.endMaterialPromptAndUnfreeze());
+                arenaEditor.beginMaterialPrompt(conversation);
+                if (!player.beginConversation(conversation)) {
+                    arenaEditor.endMaterialPrompt();
+                    player.sendMessage(Lang.c(player, "common.error"));
+                    break;
+                }
                 player.closeInventory();
                 player.showTitle(Title.title(Lang.c(player, "editor.material.title"), Component.empty(), Title.DEFAULT_TIMES));
                 twPlayer.freeze();

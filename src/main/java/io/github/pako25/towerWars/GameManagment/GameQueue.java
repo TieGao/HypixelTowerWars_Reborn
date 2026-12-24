@@ -1,12 +1,10 @@
 package io.github.pako25.towerWars.GameManagment;
 
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.Main;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
-import io.github.pako25.towerWars.TowerWars;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
@@ -47,20 +45,17 @@ public class GameQueue {
     private final int maxPlayers;
     private final int minPlayers;
     private final int startWaitTime = Math.max(1, Settings.getInt("queue.countdown_seconds"));
+    private final GameManager gameManager;
 
     private final ArrayList<TWPlayer> players = new ArrayList<>();
     private Location lobbyLocation;
     private BukkitTask countdownTimer;
     private int countdown = 0;
 
-    /** Solo queue constructor kept for callers that predate team mode. */
-    public GameQueue(String arenaName, TWPlayer player) {
-        this(arenaName, TeamMode.SOLO, player);
-    }
-
-    public GameQueue(String arenaName, TeamMode mode, TWPlayer player) {
+    public GameQueue(String arenaName, TeamMode mode, TWPlayer player, GameManager gameManager) {
         this.arenaName = arenaName;
         this.mode = mode == null ? TeamMode.SOLO : mode;
+        this.gameManager = gameManager;
 
         FileConfiguration cfg = CustomConfig.getFileConfiguration(arenaName);
         List<?> locationRaw = cfg.getList("lobbyLocation");
@@ -70,9 +65,9 @@ public class GameQueue {
             lobbyLocation = null;
         } else {
             try {
-                lobbyLocation = new Location(TowerWars.getPlugin().getServer().getWorld(worldName), (int) locationRaw.get(0), (int) locationRaw.get(1), (int) locationRaw.get(2));
+                lobbyLocation = new Location(CustomConfig.getPlugin().getServer().getWorld(worldName), (int) locationRaw.get(0), (int) locationRaw.get(1), (int) locationRaw.get(2));
             } catch (Exception e) {
-                TowerWars.getPlugin().getLogger().severe("Error in parsing world location.");
+                CustomConfig.getPlugin().getLogger().severe("Error in parsing world location.");
                 player.getPlayer().sendMessage(Lang.c(player.getPlayer(), "common.error"));
             }
         }
@@ -147,10 +142,10 @@ public class GameQueue {
 
                 if (countdown < 1) {
                     cancel();
-                    GameManager.getInstance().startGameByCountdown(getQueueKey());
+                    gameManager.startGameByCountdown(getQueueKey());
                 }
             }
-        }).runTaskTimer(JavaPlugin.getProvidingPlugin(Main.class), 20L, 20L);
+        }).runTaskTimer(CustomConfig.getPlugin(), 20L, 20L);
         for (TWPlayer twPlayer : players) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.countdown_started", startWaitTime));
         }
@@ -168,14 +163,16 @@ public class GameQueue {
             players.remove(twPlayer);
             twPlayer.setInLobby(false);
             twPlayer.clearBossBar();
-            twPlayer.getPlayer().getInventory().clear();
-            if (twPlayer.getLocationBeforeGame() != null)
-                twPlayer.getPlayer().teleport(twPlayer.getLocationBeforeGame().clone().add(0, 2, 0));
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.left"));
+            twPlayer.restoreSessionSnapshot();
+            if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
+                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.left"));
+            }
             for (TWPlayer p1 : players) {
                 if (!p1.equals(twPlayer)) {
-                    p1.getPlayer().sendMessage(Lang.c(p1.getPlayer(), "queue.player_left",
-                            twPlayer.getPlayer().displayName(), players.size(), maxPlayers));
+                    if (p1.getPlayer() != null && p1.getPlayer().isOnline()) {
+                        p1.getPlayer().sendMessage(Lang.c(p1.getPlayer(), "queue.player_left",
+                                twPlayer.getPlayer().displayName(), players.size(), maxPlayers));
+                    }
                 }
             }
             // The last player in a team queue is the one without a partner
@@ -185,7 +182,7 @@ public class GameQueue {
                 waiting.getPlayer().sendMessage(Lang.c(waiting.getPlayer(), "teams.waiting_for_partner"));
             }
             updateBossBars();
-            SignManager.getInstance().updateSigns();
+            if (gameManager.getSignManager() != null) gameManager.getSignManager().updateSigns();
             return true;
         }
         return false;
@@ -204,6 +201,9 @@ public class GameQueue {
         players.add(twPlayer);
         sendPlayerJoinMessage(twPlayer);
 
+        // Capture the complete pre-session state before any lobby item,
+        // teleport or game-mode change touches this player.
+        twPlayer.captureSessionSnapshot();
         twPlayer.setLocationBeforeGame(twPlayer.getPlayer().getLocation());
         if (lobbyLocation != null) {
             twPlayer.getPlayer().teleport(lobbyLocation.clone().add(0, 2, 0));
@@ -232,9 +232,24 @@ public class GameQueue {
         setBossBar(twPlayer);
     }
 
+    /**
+     * Cancels the countdown and releases every queued player without starting
+     * a match (plugin disable/reload). Restores lobby snapshots so nobody is
+     * left in queue state.
+     */
+    public void cancelAndClear() {
+        cancelCountdown(false);
+        for (TWPlayer twPlayer : new ArrayList<>(players)) {
+            twPlayer.setInLobby(false);
+            twPlayer.clearBossBar();
+            twPlayer.restoreSessionSnapshot();
+        }
+        players.clear();
+    }
+
     private void giveLobbyItems(TWPlayer twPlayer) {
         Player player = twPlayer.getPlayer();
-        JavaPlugin plugin = JavaPlugin.getPlugin(Main.class);
+        JavaPlugin plugin = CustomConfig.getPlugin();
 
         ItemStack leaveItem = new ItemStack(Material.CLOCK);
         ItemMeta leaveItemMeta = leaveItem.getItemMeta();
@@ -259,7 +274,7 @@ public class GameQueue {
     public static void givePreparationSkillItem(TWPlayer twPlayer) {
         if (twPlayer == null || twPlayer.getPlayer() == null) return;
         Player player = twPlayer.getPlayer();
-        JavaPlugin plugin = JavaPlugin.getPlugin(Main.class);
+        JavaPlugin plugin = CustomConfig.getPlugin();
         ItemStack skillItem = new ItemStack(Material.ENCHANTED_BOOK);
         ItemMeta meta = skillItem.getItemMeta();
         if (meta != null) {

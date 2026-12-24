@@ -1,8 +1,9 @@
 package io.github.pako25.towerWars.Player.Listeners;
 
+import io.github.pako25.towerWars.config.CustomConfig;
+
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.Tower;
-import io.github.pako25.towerWars.TowerWars;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
@@ -24,7 +25,7 @@ public class UpgradeTowerListener implements Listener {
         ItemStack item = player.getInventory().getItemInMainHand();
 
         if (item.getType() != Material.EXPERIENCE_BOTTLE) return;
-        if (!ItemIdentity.is(item, TowerWars.getPlugin(), ItemIdentity.UPGRADE_TOWER)) return;
+        if (!ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.UPGRADE_TOWER)) return;
 
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInGame()) return;

@@ -1,9 +1,10 @@
 package io.github.pako25.towerWars.Player.Commands;
 
-import io.github.pako25.towerWars.CustomConfig;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.util.SettingGuards;
 import org.bukkit.command.CommandSender;
 
 import java.util.ArrayList;
@@ -67,6 +68,10 @@ public final class ConfigCommand {
                     sender.sendMessage(Lang.c(sender, "config.unknown_key", key));
                 } else if (error.equals("bad-type")) {
                     sender.sendMessage(Lang.c(sender, "config.bad_type", key, typeName(current)));
+                } else if (error.equals("out-of-range")) {
+                    String range = SettingGuards.describe(key);
+                    sender.sendMessage(Lang.c(sender, "config.bad_type", key,
+                            range != null ? range : typeName(current)));
                 } else {
                     sender.sendMessage(Lang.c(sender, "config.save_failed", key));
                 }
@@ -79,6 +84,7 @@ public final class ConfigCommand {
                 CustomConfig.setup("towerConfig");
                 CustomConfig.setup("sounds");
                 GameSounds.reload();
+                Lang.configure(Settings.getString("language.default"), Settings.getBoolean("language.auto_detect"));
                 Lang.reload();
                 sender.sendMessage(Lang.c(sender, "config.reloaded"));
             }

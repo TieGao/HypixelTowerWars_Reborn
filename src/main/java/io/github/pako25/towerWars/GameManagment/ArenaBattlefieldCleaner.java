@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.GameManagment;
 
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -39,9 +39,9 @@ public final class ArenaBattlefieldCleaner {
      * plugin startup, before any game exists, so even entities leaked by an
      * older jar and saved into the world are removed.
      */
-    public static int cleanupAllArenas(JavaPlugin plugin) {
+    public static int cleanupAllArenas(JavaPlugin plugin, GameManager gameManager) {
         int removed = 0;
-        for (String arenaName : GameManager.getInstance().getAllArenas()) {
+        for (String arenaName : gameManager.getAllArenas()) {
             try {
                 FileConfiguration cfg = CustomConfig.getFileConfiguration(arenaName);
                 String worldName = cfg.getString("worldName");

@@ -3,10 +3,10 @@ package io.github.pako25.towerWars.Player.Commands;
 import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.GameQueue;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
-import io.github.pako25.towerWars.team.PartyManager;
-import io.github.pako25.towerWars.team.PartyManager.Result;
+import io.github.pako25.towerWars.application.party.PartyManager;
+import io.github.pako25.towerWars.application.party.PartyManager.Result;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
 import net.kyori.adventure.text.Component;
@@ -32,10 +32,15 @@ public final class PartyCommand {
     private static final List<String> SUBCOMMANDS =
             List.of("invite", "accept", "leave", "kick", "list", "disband", "join");
 
-    private PartyCommand() {
+    private final PartyManager partyManager;
+    private final GameManager gameManager;
+
+    public PartyCommand(PartyManager partyManager, GameManager gameManager) {
+        this.partyManager = partyManager;
+        this.gameManager = gameManager;
     }
 
-    public static void run(TWPlayer twPlayer, String[] args) {
+    public void run(TWPlayer twPlayer, String[] args) {
         if (twPlayer == null) return;
         Player player = twPlayer.getPlayer();
         if (player == null) return;
@@ -68,7 +73,7 @@ public final class PartyCommand {
     // Subcommands
     // ------------------------------------------------------------------
 
-    private static void invite(TWPlayer twPlayer, String[] args) {
+    private void invite(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (notNow(twPlayer)) return;
         if (args.length != 2) {
@@ -87,7 +92,7 @@ public final class PartyCommand {
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
+        PartyManager manager = partyManager;
         Result result = manager.invite(player.getUniqueId(), target.getUniqueId());
         long seconds = PartyManager.INVITE_TIMEOUT_MILLIS / 1000L;
         switch (result) {
@@ -104,7 +109,7 @@ public final class PartyCommand {
         }
     }
 
-    private static void accept(TWPlayer twPlayer, String[] args) {
+    private void accept(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (notNow(twPlayer)) return;
         if (args.length != 1) {
@@ -112,7 +117,7 @@ public final class PartyCommand {
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
+        PartyManager manager = partyManager;
         UUID playerId = player.getUniqueId();
         Result result = manager.accept(playerId);
         switch (result) {
@@ -133,7 +138,7 @@ public final class PartyCommand {
         }
     }
 
-    private static void leave(TWPlayer twPlayer, String[] args) {
+    private void leave(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (notNow(twPlayer)) return;
         if (args.length != 1) {
@@ -141,7 +146,7 @@ public final class PartyCommand {
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
+        PartyManager manager = partyManager;
         UUID playerId = player.getUniqueId();
         List<UUID> before = manager.getPartyMembers(playerId);
         if (before.isEmpty()) {
@@ -171,7 +176,7 @@ public final class PartyCommand {
         }
     }
 
-    private static void kick(TWPlayer twPlayer, String[] args) {
+    private void kick(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (notNow(twPlayer)) return;
         if (args.length != 2) {
@@ -179,7 +184,7 @@ public final class PartyCommand {
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
+        PartyManager manager = partyManager;
         UUID leaderId = player.getUniqueId();
         List<UUID> before = manager.getPartyMembers(leaderId);
         if (before.isEmpty()) {
@@ -227,14 +232,14 @@ public final class PartyCommand {
         }
     }
 
-    private static void list(TWPlayer twPlayer, String[] args) {
+    private void list(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (args.length != 1) {
             player.sendMessage(Lang.c(player, "party.list.usage"));
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
+        PartyManager manager = partyManager;
         List<UUID> members = manager.getPartyMembers(player.getUniqueId());
         if (members.isEmpty()) {
             player.sendMessage(Lang.c(player, "party.list.not_in_party"));
@@ -252,7 +257,7 @@ public final class PartyCommand {
         }
     }
 
-    private static void disband(TWPlayer twPlayer, String[] args) {
+    private void disband(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (notNow(twPlayer)) return;
         if (args.length != 1) {
@@ -260,7 +265,7 @@ public final class PartyCommand {
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
+        PartyManager manager = partyManager;
         UUID playerId = player.getUniqueId();
         List<UUID> before = manager.getPartyMembers(playerId);
         if (before.isEmpty()) {
@@ -287,7 +292,7 @@ public final class PartyCommand {
         }
     }
 
-    private static void join(TWPlayer twPlayer, String[] args) {
+    private void join(TWPlayer twPlayer, String[] args) {
         Player player = twPlayer.getPlayer();
         if (notNow(twPlayer)) return;
         if (args.length != 2) {
@@ -295,8 +300,7 @@ public final class PartyCommand {
             return;
         }
 
-        PartyManager manager = PartyManager.getInstance();
-        GameManager gameManager = GameManager.getInstance();
+        PartyManager manager = partyManager;
         UUID leaderId = player.getUniqueId();
         List<UUID> members = manager.getPartyMembers(leaderId);
         if (members.isEmpty()) {
@@ -374,12 +378,17 @@ public final class PartyCommand {
             }
         }
 
-        // Every check passed: add the whole party to the TEAM queue. All
-        // members are online and free (checked above), so none of these calls
-        // can be rejected by joinQueue's own guards.
+        // Every check passed: add the whole party through the atomic batch
+        // entry so a hidden per-member guard can never split the party.
+        List<TWPlayer> batch = new ArrayList<>();
         for (UUID member : members) {
             TWPlayer twMember = TWPlayer.getTWPlayer(member);
-            if (twMember != null) gameManager.joinQueue(twMember, arena, TeamMode.TEAM);
+            if (twMember != null) batch.add(twMember);
+        }
+        UUID failed = gameManager.joinQueueBatch(batch, arena, TeamMode.TEAM);
+        if (failed != null) {
+            player.sendMessage(Lang.c(player, "party.join.member_busy", nameOf(failed)));
+            return;
         }
         for (UUID member : members) {
             send(member, "party.join.started", arena, members.size());
@@ -390,7 +399,7 @@ public final class PartyCommand {
     // Tab completion
     // ------------------------------------------------------------------
 
-    public static List<String> tabComplete(TWPlayer twPlayer, String[] args) {
+    public List<String> tabComplete(TWPlayer twPlayer, String[] args) {
         if (twPlayer == null) return List.of();
         Player player = twPlayer.getPlayer();
         if (player == null || !player.hasPermission("towerwars.play")) return List.of();
@@ -413,17 +422,17 @@ public final class PartyCommand {
                         .toList();
             }
             case "kick" -> {
-                PartyManager manager = PartyManager.getInstance();
+                PartyManager manager = partyManager;
                 List<UUID> members = manager.getPartyMembers(player.getUniqueId());
                 if (members.isEmpty() || !members.get(0).equals(player.getUniqueId())) return List.of();
                 return members.stream()
                         .skip(1)
-                        .map(PartyCommand::nameOf)
+                        .map(this::nameOf)
                         .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
                         .toList();
             }
             case "join" -> {
-                return GameManager.getInstance().getAvailableArenas().stream()
+                return gameManager.getAvailableArenas().stream()
                         .filter(arena -> arena.toLowerCase(Locale.ROOT).startsWith(prefix))
                         .toList();
             }
@@ -438,7 +447,7 @@ public final class PartyCommand {
     // ------------------------------------------------------------------
 
     /** Party management is refused while the player is in a game or lobby. */
-    private static boolean notNow(TWPlayer twPlayer) {
+    private boolean notNow(TWPlayer twPlayer) {
         if (twPlayer.isInGame() || twPlayer.isInLobby() || twPlayer.isPreparing() || twPlayer.isSpectating()) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "party.not_now"));
             return true;
@@ -446,18 +455,18 @@ public final class PartyCommand {
         return false;
     }
 
-    private static void sendUsage(Player player) {
+    private void sendUsage(Player player) {
         for (Component line : Lang.list(player, "party.usage")) {
             player.sendMessage(line);
         }
     }
 
-    private static void send(UUID playerId, String key, Object... args) {
+    private void send(UUID playerId, String key, Object... args) {
         Player online = Bukkit.getPlayer(playerId);
         if (online != null) online.sendMessage(Lang.c(online, key, args));
     }
 
-    private static String nameOf(UUID playerId) {
+    private String nameOf(UUID playerId) {
         if (playerId == null) return "";
         Player online = Bukkit.getPlayer(playerId);
         return online != null ? online.getName() : playerId.toString();

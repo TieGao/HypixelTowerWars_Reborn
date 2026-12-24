@@ -12,8 +12,6 @@ public class DropItemListener implements Listener {
         Player player = event.getPlayer();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null) return;
-        if (twPlayer.isInGame() || twPlayer.isInEditor() || twPlayer.isInLobby() || twPlayer.isSpectating()) {
-            event.setCancelled(true);
-        }
+        if (ListenerGuards.isInAnySession(twPlayer)) event.setCancelled(true);
     }
 }

@@ -105,6 +105,7 @@ player.tower_placed: "&aYou placed the following tower: {0}&a for {1}&a gold {2}
 # {0} = gold amount, e.g. +5.
 player.income_received: "&eYou got {0}&e gold from passive income!"
 player.not_enough_gold: "&cNot enough gold!"
+player.invalid_tower_spot: "&cYou can't place a tower there."
 
 # --- Spectator mode ---------------------------------------------------------
 # Eliminated while the match continues: the player watches in spectator mode

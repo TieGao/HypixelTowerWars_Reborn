@@ -2,7 +2,7 @@ package io.github.pako25.towerWars.Player.Commands;
 
 import io.github.pako25.towerWars.Arena.TrackBoundsParser;
 import io.github.pako25.towerWars.Arena.TrackPathsParser;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
 import org.bukkit.World;

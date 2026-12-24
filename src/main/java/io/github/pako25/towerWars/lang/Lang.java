@@ -1,6 +1,5 @@
 package io.github.pako25.towerWars.lang;
 
-import io.github.pako25.towerWars.Settings;
 import io.github.pako25.towerWars.util.LocaleResolver;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -59,8 +58,24 @@ public final class Lang {
     private static final Set<String> LOCALES = new LinkedHashSet<>();
     private static final Set<String> WARNED = new HashSet<>();
     private static JavaPlugin plugin;
+    /** Immutable locale configuration injected by the composition root. */
+    private static volatile LocaleSettings localeSettings = new LocaleSettings("en", true);
 
     private Lang() {
+    }
+
+    /** Locale defaults formerly read from {@code Settings} on every lookup. */
+    public record LocaleSettings(String defaultLocale, boolean autoDetect) {
+    }
+
+    /**
+     * Injects the locale configuration. Called by the composition root after
+     * {@code settings.yml} is loaded; keeps this package free of root/config
+     * dependencies.
+     */
+    public static void configure(String defaultLocale, boolean autoDetect) {
+        localeSettings = new LocaleSettings(
+                LocaleResolver.normalize(defaultLocale == null ? "en" : defaultLocale), autoDetect);
     }
 
     public static synchronized void load(JavaPlugin p) {
@@ -116,7 +131,7 @@ public final class Lang {
     }
 
     public static String defaultLocale() {
-        String configured = LocaleResolver.normalize(Settings.getString("language.default"));
+        String configured = localeSettings.defaultLocale();
         if (LOCALES.contains(configured)) return configured;
         if (LOCALES.contains("en")) return "en";
         return LOCALES.iterator().next();
@@ -124,7 +139,7 @@ public final class Lang {
 
     public static String localeOf(Player player) {
         if (player == null) return defaultLocale();
-        if (!Settings.getBoolean("language.auto_detect")) return defaultLocale();
+        if (!localeSettings.autoDetect()) return defaultLocale();
         return LocaleResolver.resolve(player.getLocale(), LOCALES, defaultLocale());
     }
 

@@ -14,6 +14,7 @@ public class PickupListener implements Listener {
         if (!(event.getEntity() instanceof Player player)) return;
 
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (twPlayer.isInEditor() || twPlayer.isInGame() || twPlayer.isInLobby() || twPlayer.isSpectating()) event.setCancelled(true);
+        if (twPlayer == null) return;
+        if (ListenerGuards.isInAnySession(twPlayer)) event.setCancelled(true);
     }
 }

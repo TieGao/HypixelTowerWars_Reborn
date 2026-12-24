@@ -7,8 +7,8 @@ import io.github.pako25.towerWars.Arena.TWMob;
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Player.Inventories.SummonMobInventory;
-import io.github.pako25.towerWars.Settings;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -47,14 +47,14 @@ import java.util.UUID;
  * {@link BukkitRunnable}. The map is still iterated over a snapshot so a state
  * removed while processing one player cannot affect the loop.</p>
  *
- * <p>Integration: call {@code AutoSummonManager.getInstance().start(plugin)}
+ * <p>Integration: call {@code PluginContext#autoSummonManager().start(plugin)}
  * once (e.g. from {@code TowerWars.instantiateSingletons()} or
  * {@code registerEvents()}). {@code start} registers this listener itself; do
  * not register the singleton a second time via {@code PluginManager}.</p>
  */
 public final class AutoSummonManager implements Listener {
 
-    private static final AutoSummonManager INSTANCE = new AutoSummonManager();
+    private static AutoSummonManager INSTANCE;
 
     /** The periodic task runs once per second; the actual summon cadence is configurable. */
     private static final long CHECK_PERIOD_TICKS = 20L;
@@ -82,7 +82,13 @@ public final class AutoSummonManager implements Listener {
     }
 
     public static AutoSummonManager getInstance() {
+        if (INSTANCE == null) INSTANCE = new AutoSummonManager();
         return INSTANCE;
+    }
+
+    /** Clears the singleton on plugin disable so a re-enable gets a fresh instance. */
+    public static synchronized void resetInstance() {
+        INSTANCE = null;
     }
 
     /**

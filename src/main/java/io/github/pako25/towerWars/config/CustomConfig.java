@@ -1,4 +1,4 @@
-package io.github.pako25.towerWars;
+package io.github.pako25.towerWars.config;
 
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -16,11 +16,13 @@ public class CustomConfig {
     private final File file;
     private FileConfiguration customFile;
     private static final Map<String, CustomConfig> customConfigMap = new HashMap<>();
+    private static JavaPlugin pluginInstance;
     private final JavaPlugin plugin;
     private final String configFilePath;
 
     private CustomConfig(String configFileName) {
-        this.plugin = TowerWars.getPlugin();
+        this.plugin = pluginInstance;
+        if (plugin == null) throw new IllegalStateException("CustomConfig.init(plugin) was not called");
         this.configFilePath = configFileName + ".yml";
         file = new File(plugin.getDataFolder(), configFilePath);
 
@@ -51,6 +53,15 @@ public class CustomConfig {
         }
 
         save();
+    }
+
+    /** Composition-root hook: removes the CustomConfig -> TowerWars static lookup. */
+    public static void init(JavaPlugin plugin) {
+        pluginInstance = plugin;
+    }
+
+    public static JavaPlugin getPlugin() {
+        return pluginInstance;
     }
 
     public static FileConfiguration getFileConfiguration(String configFileName) {

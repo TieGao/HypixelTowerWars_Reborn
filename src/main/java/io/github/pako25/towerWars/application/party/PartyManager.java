@@ -1,8 +1,10 @@
-package io.github.pako25.towerWars.team;
+package io.github.pako25.towerWars.application.party;
 
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.team.PartyRules;
+import io.github.pako25.towerWars.team.TeamMode;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -48,6 +50,10 @@ public final class PartyManager implements Listener {
     public static synchronized PartyManager getInstance() {
         if (instance == null) instance = new PartyManager();
         return instance;
+    }
+
+    public static synchronized void resetInstance() {
+        instance = null;
     }
 
     /** Outcome of a party operation; {@code PartyCommand} turns it into a message. */

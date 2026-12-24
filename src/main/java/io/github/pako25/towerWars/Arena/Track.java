@@ -5,17 +5,17 @@ import io.github.pako25.towerWars.Arena.MobData.MobState;
 import io.github.pako25.towerWars.Arena.MobData.MobStates;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerSchemas.GuardianTower;
 import io.github.pako25.towerWars.Tower.TowerSchemas.TeslaTower;
 import io.github.pako25.towerWars.Tower.TowerSchemas.VillagerTower;
 import io.github.pako25.towerWars.Tower.TowerType;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
@@ -398,7 +398,7 @@ public class Track {
         // Original player report: losing a life has a sound (missing on 1.16
         // clients). Play it for the whole lane; a double-life Death Rider still
         // produces one cue so it does not double up with the defeat cue.
-        GameSounds.playToTrack(this, SoundCue.LIFE_LOST);
+        playSound(SoundCue.LIFE_LOST);
         if (lives < 1) {
             closeTrack();
         }
@@ -423,19 +423,71 @@ public class Track {
         return checkX >= minX && checkX <= maxX && checkZ >= minZ && checkZ <= maxZ;
     }
 
-    public void placeTower(TowerType towerType, Location location, int level, int prestige) {
+    /**
+     * Places a tower after validating the whole placement in the domain layer.
+     *
+     * @return true only when the tower was created and registered; callers
+     *         must not charge the player when this returns false
+     */
+    public boolean placeTower(TowerType towerType, Location location, int level, int prestige) {
         if (!alive) {
             for (TWPlayer member : members) {
                 if (!member.isOnline()) continue;
                 member.getPlayer().sendMessage(Lang.c(member.getPlayer(), "track.dead"));
             }
-            return;
+            return false;
+        }
+        if (!canPlaceTower(location)) {
+            return false;
         }
         Tower tower = Tower.summonTower(location, towerType, level, prestige, this);
         if (tower != null) {
             placedTowers.put(location, tower);
-            GameSounds.playToTrack(this, SoundCue.TOWER_PLACE);
+            playSound(SoundCue.TOWER_PLACE);
+            return true;
         }
+        return false;
+    }
+
+    /**
+     * True when {@code location} is a legal, free tower spot on this lane.
+     * Covers arena/world/bounds/occupancy/limit checks that used to be copied
+     * between menu rendering and the interaction listener.
+     */
+    public boolean canPlaceTower(Location location) {
+        if (!alive || location == null || trackSpawn.getWorld() == null) return false;
+        if (location.getWorld() == null || !location.getWorld().equals(trackSpawn.getWorld())) return false;
+        if (!isLocationInsideTrackBounds(location)) return false;
+        if (placedTowers.containsKey(location)) return false;
+        return hasSpaceLeft();
+    }
+
+    /** True when {@code tower} is still the live registered tower at its location. */
+    public boolean isTowerActive(Tower tower) {
+        if (tower == null) return false;
+        return placedTowers.get(tower.getLocation()) == tower && !tower.isSold();
+    }
+
+    /**
+     * Aborts this lane without win/loss accounting. Used when a match failed
+     * to start or hit an internal error: every member is released and all
+     * battlefield entities are removed, but no stats or result title are
+     * written.
+     */
+    public void abort() {
+        if (!alive) {
+            cleanupBattlefield();
+            return;
+        }
+        alive = false;
+        for (TWPlayer member : new ArrayList<>(members)) {
+            try {
+                member.abortGame();
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Player abort cleanup failed in '" + arenaName + "': " + ex);
+            }
+        }
+        cleanupBattlefield();
     }
 
     public void tickTrack() {
@@ -497,6 +549,12 @@ public class Track {
     }
 
     public void cleanupSoldTower(Tower tower) {
+        // Ownership-safe removal first: two menus selling the same tower, or a
+        // stale menu pointing at a tower that was already replaced, must never
+        // refund twice or delete the new tower registered at that location.
+        if (!placedTowers.remove(tower.getLocation(), tower)) {
+            return;
+        }
         // Only a tower the player sells while the lane is still alive is
         // refunded. closeTrack() sets alive=false before selling every tower,
         // so towers torn down when a lane dies / the game ends pay nothing.
@@ -517,10 +575,9 @@ public class Track {
                 teamState.addCoin(RefundPolicy.refund(cost, false, Settings.getDouble("economy.sell_refund_ratio")));
             }
         }
-        placedTowers.remove(tower.getLocation());
         // closeTrack() mass-sells every tower after alive=false, so only a
         // deliberate in-game sale clicks here.
-        if (alive) GameSounds.playToTrack(this, SoundCue.TOWER_SELL);
+        if (alive) playSound(SoundCue.TOWER_SELL);
     }
 
     public void closeTrack() {
@@ -638,7 +695,7 @@ public class Track {
             if (!member.isOnline()) continue;
             member.getPlayer().sendMessage(Lang.c(member.getPlayer(), "track.power_creep"));
         }
-        GameSounds.playToTrack(this, SoundCue.POWER_CREEP);
+        playSound(SoundCue.POWER_CREEP);
     }
 
     public Plugin getPlugin() {
@@ -758,7 +815,7 @@ public class Track {
                     DisplayNames.mob(player, causeType, fallback)));
         }
         lives++;
-        GameSounds.playToTrack(this, SoundCue.LIFE_STOLEN);
+        playSound(SoundCue.LIFE_STOLEN);
     }
 
     /** Config display name for a mob type, used when no translation key exists. */
@@ -784,6 +841,22 @@ public class Track {
         for (TWPlayer member : members) {
             member.updateSidebar(true);
         }
+    }
+
+    /** Online listeners of this lane, ready for the Audio facade (no domain types there). */
+    public List<Player> getOnlinePlayers() {
+        List<Player> out = new ArrayList<>(members.size());
+        for (TWPlayer member : members) {
+            if (member != null && member.isOnline() && member.getPlayer() != null) {
+                out.add(member.getPlayer());
+            }
+        }
+        return out;
+    }
+
+    /** Plays a cue to every online member of this lane. */
+    public void playSound(SoundCue cue) {
+        GameSounds.playToPlayers(getOnlinePlayers(), cue);
     }
 
     public void setLives(int lives) {

@@ -14,7 +14,13 @@ public final class Main extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        towerWars.cleanup();
-        towerWars = null;
+        try {
+            if (towerWars != null) towerWars.cleanup();
+        } catch (RuntimeException ex) {
+            getLogger().severe("Unhandled error during plugin shutdown: " + ex);
+            ex.printStackTrace();
+        } finally {
+            towerWars = null;
+        }
     }
 }

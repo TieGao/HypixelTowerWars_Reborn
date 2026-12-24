@@ -22,7 +22,7 @@ public class SplitAbility implements DeathAbility {
     @Override
     public boolean onDeath(boolean killed) {
         if (killed) {
-            GameSounds.playToTrack(track, SoundCue.MOB_SPLIT);
+            track.playSound(SoundCue.MOB_SPLIT);
             // The zombie can die before the delayed startNavigation() ran (or
             // while a path rebuild failed). getNearestWaypointIndex() compares
             // against the parent's own route and returns 0 when empty, which is

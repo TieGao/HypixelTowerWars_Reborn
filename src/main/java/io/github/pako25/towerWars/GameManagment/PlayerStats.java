@@ -1,8 +1,7 @@
 package io.github.pako25.towerWars.GameManagment;
 
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.TowerWars;
 import org.apache.commons.lang3.tuple.Pair;
 import org.bukkit.configuration.file.FileConfiguration;
 
@@ -47,10 +46,10 @@ public class PlayerStats {
     public static void initialiseDatabseConnection() throws IOException, SQLException {
         FileConfiguration cfg = CustomConfig.getFileConfiguration("config");
         trackingEnabled = cfg.getBoolean("statTrackingEnabled");
-        TowerWars.getPlugin().getLogger().info(trackingEnabled ? "Stat tracking enabled." : "Stat tracking disabled.");
+        CustomConfig.getPlugin().getLogger().info(trackingEnabled ? "Stat tracking enabled." : "Stat tracking disabled.");
         if (!trackingEnabled) return;
 
-        File dbFile = new File(TowerWars.getPlugin().getDataFolder(), "stats.db");
+        File dbFile = new File(CustomConfig.getPlugin().getDataFolder(), "stats.db");
         boolean existed = dbFile.exists();
         if (!existed) dbFile.createNewFile();
         connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
@@ -66,10 +65,10 @@ public class PlayerStats {
             try {
                 if (!connection.isClosed()) {
                     connection.close();
-                    TowerWars.getPlugin().getLogger().info("Database connection closed successfully.");
+                    CustomConfig.getPlugin().getLogger().info("Database connection closed successfully.");
                 }
             } catch (SQLException e) {
-                TowerWars.getPlugin().getLogger().severe("Error closing database connection: " + e.getMessage());
+                CustomConfig.getPlugin().getLogger().severe("Error closing database connection: " + e.getMessage());
             }
         }
     }
@@ -121,7 +120,7 @@ public class PlayerStats {
                 }
             }
         } catch (Exception e) {
-            TowerWars.getPlugin().getLogger().severe("Error when reading data from the database!");
+            CustomConfig.getPlugin().getLogger().severe("Error when reading data from the database!");
         }
     }
 
@@ -153,7 +152,7 @@ public class PlayerStats {
             ps.setString(8, name);
             ps.executeUpdate();
         } catch (Exception e) {
-            TowerWars.getPlugin().getLogger().severe("Error when saving data to the database!");
+            CustomConfig.getPlugin().getLogger().severe("Error when saving data to the database!");
         }
         isCacheNotUpToDate = true;
     }
@@ -225,7 +224,7 @@ public class PlayerStats {
                 }
             }
         } catch (Exception e) {
-            TowerWars.getPlugin().getLogger().severe("Error reading games_won leaderboard: " + e.getMessage());
+            CustomConfig.getPlugin().getLogger().severe("Error reading games_won leaderboard: " + e.getMessage());
         }
 
         //games lost
@@ -245,7 +244,7 @@ public class PlayerStats {
                 ));
             }
         } catch (SQLException e) {
-            TowerWars.getPlugin().getLogger().severe("Error reading games_lost leaderboard: " + e.getMessage());
+            CustomConfig.getPlugin().getLogger().severe("Error reading games_lost leaderboard: " + e.getMessage());
         }
 
         //mob kills
@@ -265,7 +264,7 @@ public class PlayerStats {
                 ));
             }
         } catch (SQLException e) {
-            TowerWars.getPlugin().getLogger().severe("Error reading mob_kills leaderboard: " + e.getMessage());
+            CustomConfig.getPlugin().getLogger().severe("Error reading mob_kills leaderboard: " + e.getMessage());
         }
 
         //towers placed
@@ -285,7 +284,7 @@ public class PlayerStats {
                 ));
             }
         } catch (SQLException e) {
-            TowerWars.getPlugin().getLogger().severe("Error reading towers_placed leaderboard: " + e.getMessage());
+            CustomConfig.getPlugin().getLogger().severe("Error reading towers_placed leaderboard: " + e.getMessage());
         }
 
         //gold spent
@@ -305,7 +304,7 @@ public class PlayerStats {
                 ));
             }
         } catch (SQLException e) {
-            TowerWars.getPlugin().getLogger().severe("Error reading gold_spent leaderboard: " + e.getMessage());
+            CustomConfig.getPlugin().getLogger().severe("Error reading gold_spent leaderboard: " + e.getMessage());
         }
 
         //mobs sent
@@ -325,7 +324,7 @@ public class PlayerStats {
                 ));
             }
         } catch (SQLException e) {
-            TowerWars.getPlugin().getLogger().severe("Error reading mobs_sent leaderboard: " + e.getMessage());
+            CustomConfig.getPlugin().getLogger().severe("Error reading mobs_sent leaderboard: " + e.getMessage());
         }
     }
 

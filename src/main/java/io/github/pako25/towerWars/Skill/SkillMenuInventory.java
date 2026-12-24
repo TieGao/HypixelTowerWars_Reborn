@@ -40,7 +40,7 @@ public class SkillMenuInventory implements InventoryHolder {
     public void loadInventory() {
         inventory.clear();
         Player player = twPlayer.getPlayer();
-        SkillManager manager = SkillManager.getInstance();
+        SkillManager manager = twPlayer.getSkillManager();
         SkillType selected = manager.getActiveSkill(twPlayer);
         SkillType[] skills = SkillType.values();
         for (int i = 0; i < skills.length && i < SLOTS.length; i++) {
@@ -87,7 +87,7 @@ public class SkillMenuInventory implements InventoryHolder {
         SkillType skill = SkillType.fromString(raw);
         if (skill == null) return;
 
-        boolean changed = SkillManager.getInstance().selectSkill(twPlayer, skill);
+        boolean changed = twPlayer.getSkillManager().selectSkill(twPlayer, skill);
         if (changed) {
             loadInventory();
         } else if (twPlayer.isInGame()) {

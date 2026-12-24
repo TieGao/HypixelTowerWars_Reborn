@@ -3,11 +3,11 @@ package io.github.pako25.towerWars.Player.Inventories;
 import io.github.pako25.towerWars.Arena.MobData.MobState;
 import io.github.pako25.towerWars.Arena.MobData.MobStates;
 import io.github.pako25.towerWars.Arena.MobType;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -33,10 +33,12 @@ public class SummonMobInventory implements InventoryHolder {
     private final TWPlayer twPlayer;
     private final FileConfiguration cfg;
     private final JavaPlugin plugin;
+    private final AutoSummonManager autoSummonManager;
 
-    public SummonMobInventory(JavaPlugin plugin, TWPlayer twPlayer) {
+    public SummonMobInventory(JavaPlugin plugin, TWPlayer twPlayer, AutoSummonManager autoSummonManager) {
         this.twPlayer = twPlayer;
         this.plugin = plugin;
+        this.autoSummonManager = autoSummonManager;
         this.inventory = plugin.getServer().createInventory(this, 45,
                 Lang.c(twPlayer.getPlayer(), "inv.summon.title"));
         cfg = CustomConfig.getFileConfiguration("mobConfig");
@@ -46,7 +48,7 @@ public class SummonMobInventory implements InventoryHolder {
     public synchronized void loadInventory() {
         Player player = twPlayer.getPlayer();
         MobStates mobStates = twPlayer.getTrack().getMobStates();
-        MobType autoSummonType = AutoSummonManager.getInstance().getAutoSummonType(player);
+        MobType autoSummonType = autoSummonManager.getAutoSummonType(player);
         int i = 0;
 
         for (MobType key : MobType.values()) {
@@ -148,15 +150,18 @@ public class SummonMobInventory implements InventoryHolder {
     }
 
     public void itemClick(MobType mobType) {
-        boolean success = twPlayer.summonMob(mobType, twPlayer.getTrack().getMobStates().getMobState(mobType).getCost(twPlayer.getIncome()), twPlayer.getTrack().getMobStates().getMobState(mobType).getIncome(twPlayer.getIncome()));
-        if (success) {
-            loadInventory();
-        } else {
-            // TWPlayer#summonMob already sends the summon-protection message;
-            // do not follow it up with a misleading "Not enough gold!".
-            Game game = twPlayer.getGame();
-            if (game != null && game.isSummonProtected()) return;
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "inv.summon.not_enough_gold"));
+        MobState state = twPlayer.getTrack() == null ? null : twPlayer.getTrack().getMobStates().getMobState(mobType);
+        if (state == null) return;
+        TWPlayer.SummonResult result = twPlayer.summonMobResult(mobType,
+                state.getCost(twPlayer.getIncome()), state.getIncome(twPlayer.getIncome()), true);
+        switch (result) {
+            case SUCCESS -> loadInventory();
+            // The protection message is already sent by the domain service.
+            case PROTECTED, NOT_IN_GAME -> {
+            }
+            case NOT_ENOUGH_GOLD -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "inv.summon.not_enough_gold"));
+            case NO_STOCK -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "inv.summon.not_enough_stock"));
+            case NOT_UNLOCKED -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "inv.summon.not_unlocked"));
         }
     }
 
@@ -166,7 +171,7 @@ public class SummonMobInventory implements InventoryHolder {
      * {@link AutoSummonManager}; reloading refreshes the ON/OFF lore.
      */
     public void itemRightClick(MobType mobType) {
-        AutoSummonManager.getInstance().toggle(twPlayer.getPlayer(), mobType);
+        autoSummonManager.toggle(twPlayer.getPlayer(), mobType);
         loadInventory();
     }
 }

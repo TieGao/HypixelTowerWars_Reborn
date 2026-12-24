@@ -8,12 +8,13 @@ import io.github.pako25.towerWars.Editor.ArenaEditor;
 import io.github.pako25.towerWars.Editor.EditorOptionsInventory;
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.GameManagment.GameManager;
+import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
 import io.github.pako25.towerWars.GameManagment.PlayerStats;
 import io.github.pako25.towerWars.GameManagment.ReconnectRules;
 import io.github.pako25.towerWars.Player.Inventories.PlaceTowerInventory;
 import io.github.pako25.towerWars.Player.Inventories.SummonMobInventory;
 import io.github.pako25.towerWars.Player.Inventories.UpgradeTowerInventory;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.Skill.SkillType;
 import io.github.pako25.towerWars.Tower.Tower;
@@ -48,6 +49,9 @@ public class TWPlayer {
     private ArenaEditor activeArenaEditor;
     private Player player;
     private final JavaPlugin plugin;
+    private final GameManager gameManager;
+    private final SkillManager skillManager;
+    private final AutoSummonManager autoSummonManager;
     private Track track;
     private Game game;
     /**
@@ -76,6 +80,8 @@ public class TWPlayer {
     private ItemStack[] savedReconnectArmor;
     private ItemStack savedReconnectOffhand;
     private Location locationBeforeGame;
+    /** Complete pre-session snapshot (inventory, mode, position, scoreboard). */
+    private PlayerSnapshot sessionSnapshot;
     private BossBar bossBar;
 
     private int coin = 0;
@@ -86,13 +92,18 @@ public class TWPlayer {
     /** Game tick at which the current skill cooldown ends; 0 means ready. */
     private int skillReadyTick = 0;
 
-    private TWPlayer(Player player, JavaPlugin plugin) {
+    private TWPlayer(Player player, JavaPlugin plugin, GameManager gameManager, SkillManager skillManager,
+                     AutoSummonManager autoSummonManager) {
         this.player = player;
         this.plugin = plugin;
+        this.gameManager = gameManager;
+        this.skillManager = skillManager;
+        this.autoSummonManager = autoSummonManager;
     }
 
-    public static TWPlayer newTWPlayer(Player player, JavaPlugin plugin) {
-        TWPlayer TWPlayer = new TWPlayer(player, plugin);
+    public static TWPlayer newTWPlayer(Player player, JavaPlugin plugin, GameManager gameManager,
+                                       SkillManager skillManager, AutoSummonManager autoSummonManager) {
+        TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager);
         TWPlayerMap.put(player.getUniqueId(), TWPlayer);
         PlayerStats.getStats(player.getUniqueId());
         return TWPlayer;
@@ -122,7 +133,7 @@ public class TWPlayer {
     public void openSummonMobInventory() {
         if (!inGame) return;
         if (summonMobInventory == null) {
-            summonMobInventory = new SummonMobInventory(plugin, this);
+            summonMobInventory = new SummonMobInventory(plugin, this, autoSummonManager);
         }
         player.openInventory(summonMobInventory.getInventory());
     }
@@ -151,11 +162,29 @@ public class TWPlayer {
 
     public void openTowerMenu(Location location) {
         if (!inGame) return;
-        player.openInventory(new UpgradeTowerInventory(plugin, this, track.getTowers().get(location), location).getInventory());
+        if (track == null) return;
+        Tower tower = track.getTowers().get(location);
+        if (tower == null) {
+            // The tower was sold/replaced while the menu was open: fall back
+            // to the placement menu instead of NPE-ing on a dead reference.
+            openPlaceTowerInventory(location);
+            return;
+        }
+        player.openInventory(new UpgradeTowerInventory(plugin, this, tower, location).getInventory());
     }
 
     public Track getTrack() {
         return track;
+    }
+
+    /** Result of a mob summon attempt, so callers can show the right message. */
+    public enum SummonResult {
+        SUCCESS,
+        NOT_IN_GAME,
+        PROTECTED,
+        NOT_ENOUGH_GOLD,
+        NO_STOCK,
+        NOT_UNLOCKED
     }
 
     public boolean summonMob(MobType mobType, int cost, int income) {
@@ -167,18 +196,27 @@ public class TWPlayer {
      *                  manual menu / shortcut uses keep the audible click
      */
     public boolean summonMob(MobType mobType, int cost, int income, boolean playSound) {
-        if (!inGame || track == null || game == null) return false;
+        return summonMobResult(mobType, cost, income, playSound) == SummonResult.SUCCESS;
+    }
+
+    /**
+     * Domain-level summon transaction: every failure reason is returned
+     * explicitly (instead of a bare false that menus translate to the wrong
+     * "not enough gold" message).
+     */
+    public SummonResult summonMobResult(MobType mobType, int cost, int income, boolean playSound) {
+        if (!inGame || track == null || game == null) return SummonResult.NOT_IN_GAME;
         if (game.isSummonProtected()) {
             player.sendMessage(Lang.c(player, "game.summon_protection", game.getSummonProtectionSecondsLeft()));
-            return false;
+            return SummonResult.PROTECTED;
         }
         if (cost > getCoin()) {
-            return false;
+            return SummonResult.NOT_ENOUGH_GOLD;
         }
         // Death Rider has "Infinite Stocks": it never consumes or requires the
         // shared stock pool (Full Guide tooltip; namu: "Stock 무제한").
         if (mobType != MobType.DEATH_RIDER) {
-            if (stock < 1) return false;
+            if (stock < 1) return SummonResult.NO_STOCK;
             stock--;
         }
         deductCoin(cost);
@@ -189,25 +227,40 @@ public class TWPlayer {
         track.getMobStates().getMobState(mobType).incrementSummon();
         game.sendMonstersFrom(track.getUUID(), mobType, this);
         if (playSound) GameSounds.play(player, SoundCue.SUMMON_SENT);
-        return true;
+        return SummonResult.SUCCESS;
     }
 
     public boolean placeTower(TowerType towerType, int level, int prestige, Component towerName) {
+        if (!inGame || track == null) return false;
         int cost = Tower.getTowerBuyCost(towerType, level, prestige);
+        Location location = placeTowerClickLocation;
+        if (location == null) return false;
+        if (!track.canPlaceTower(location)) {
+            // Keep the legacy message for the tower-limit case; everything
+            // else is a rejected placement that must not charge anything.
+            if (!track.hasSpaceLeft()) {
+                player.sendMessage(Lang.c(player, "player.max_towers"));
+            } else {
+                player.sendMessage(Lang.c(player, "player.invalid_tower_spot"));
+            }
+            return false;
+        }
         if (!track.hasSpaceLeft()) {
             player.sendMessage(Lang.c(player, "player.max_towers"));
             return false;
         }
-        boolean success = buyForCoin(cost);
-        if (success) {
-            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseTowers_placed();
-            track.placeTower(towerType, placeTowerClickLocation, level, prestige);
-            player.sendMessage(Lang.c(player, "player.tower_placed",
-                    towerName,
-                    Component.text(cost, NamedTextColor.GOLD),
-                    Component.text("(" + track.getTowers().size() + "/" + track.getMaxTowers() + ")", NamedTextColor.GRAY)));
+        if (!buyForCoin(cost)) return false;
+        if (!track.placeTower(towerType, location, level, prestige)) {
+            // Refund in full: the tower was never registered.
+            increaseCoin(cost);
+            return false;
         }
-        return success;
+        if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseTowers_placed();
+        player.sendMessage(Lang.c(player, "player.tower_placed",
+                towerName,
+                Component.text(cost, NamedTextColor.GOLD),
+                Component.text("(" + track.getTowers().size() + "/" + track.getMaxTowers() + ")", NamedTextColor.GRAY)));
+        return true;
     }
 
     /**
@@ -223,6 +276,7 @@ public class TWPlayer {
     }
 
     public void gameStart(Track track, Game game) {
+        captureSessionSnapshot();
         this.preparing = false;
         this.track = track;
         this.game = game;
@@ -281,7 +335,7 @@ public class TWPlayer {
         player.getInventory().addItem(upgradeTowerItem);
         // Resets the skill cooldown, resolves the saved/default skill and gives
         // the skill item (a BLAZE_ROD identified by the tw_item PDC tag).
-        SkillManager.getInstance().onGameStart(this);
+        skillManager.onGameStart(this);
         GameSounds.play(player, SoundCue.GAME_START);
     }
 
@@ -297,16 +351,10 @@ public class TWPlayer {
      */
     public void gameEnd(boolean lost, boolean showTitle) {
         boolean wasTeam = track != null && track.isTeam();
-        boolean cancelled = game != null && game.isCancelled();
+        boolean ranked = game == null || game.isRankedMatch();
         releaseActiveGameState();
-        if (player.isOnline()) {
-            player.setAllowFlight(false);
-            player.setFlying(false);
-            if (locationBeforeGame != null) {
-                player.teleport(locationBeforeGame.clone().add(0, 2, 0));
-            }
-        }
-        finishGame(lost, wasTeam, cancelled, showTitle);
+        restoreSessionSnapshot();
+        finishGame(lost, wasTeam, ranked, showTitle);
         if (!player.isOnline()) {
             // Offline participation settled (grace expired, lane died while
             // away, or team won while away): drop the retained TWPlayer so the
@@ -327,6 +375,7 @@ public class TWPlayer {
     public void enterSpectator(Game game) {
         if (game == null || spectatingGame != null) return;
         boolean wasTeam = track != null && track.isTeam();
+        boolean ranked = game.isRankedMatch();
         releaseActiveGameState();
         spectating = true;
         spectatingGame = game;
@@ -339,7 +388,7 @@ public class TWPlayer {
         player.setFoodLevel(20);
         player.setSaturation(20F);
         player.sendMessage(Lang.c(player, "spectator.entered"));
-        finishGame(true, wasTeam, false, true);
+        finishGame(true, wasTeam, ranked, true);
     }
 
     /**
@@ -362,9 +411,7 @@ public class TWPlayer {
         player.setAllowFlight(false);
         player.setFlying(false);
         player.setInvulnerable(false);
-        if (locationBeforeGame != null) {
-            player.teleport(locationBeforeGame.clone().add(0, 2, 0));
-        }
+        restoreSessionSnapshot();
         player.sendMessage(Lang.c(player, matchEnded ? "spectator.match_over" : "spectator.left"));
     }
 
@@ -383,9 +430,7 @@ public class TWPlayer {
             player.setFlying(false);
             player.setInvulnerable(false);
             // Keep the next login out of the arena the spectator was watching.
-            if (locationBeforeGame != null) {
-                player.teleport(locationBeforeGame.clone().add(0, 2, 0));
-            }
+            restoreSessionSnapshot();
         }
     }
 
@@ -441,8 +486,11 @@ public class TWPlayer {
         player.setFlying(false);
         player.setInvulnerable(false);
         player.setFireTicks(0);
-        if (locationBeforeGame != null) {
-            player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+        PlayerSnapshot snapshot = sessionSnapshot;
+        if (snapshot != null && snapshot.getLocation() != null) {
+            player.teleport(snapshot.getLocation());
+        } else if (locationBeforeGame != null) {
+            player.teleport(locationBeforeGame);
         }
         reconnecting = true;
         reconnectExpiresAtMillis = System.currentTimeMillis() + seconds * 1000L;
@@ -537,14 +585,14 @@ public class TWPlayer {
         reconnectExpiresAtMillis = 0L;
         discardSavedReconnectInventory();
         if (inGame) {
-            GameManager.getInstance().leaveQueue(this);
+            gameManager.leaveQueue(this);
             inGame = false;
             track = null;
             game = null;
             team = null;
             sidebar = null;
         }
-        SkillManager.getInstance().onPlayerLeave(this);
+        skillManager.onPlayerLeave(this);
         UUID id = player.getUniqueId();
         PlayerStats.closePlayerInstance(id);
         TWPlayer.removePlayer(id, this);
@@ -613,7 +661,7 @@ public class TWPlayer {
     private void releaseActiveGameState() {
         // Clean up cooldowns, portals and fireballs owned by this lane while
         // the track reference is still available.
-        SkillManager.getInstance().onGameEnd(this, track);
+        skillManager.onGameEnd(this, track);
         preparing = false;
         inGame = false;
         track = null;
@@ -640,27 +688,69 @@ public class TWPlayer {
      * Records the result and shows the winner/loser title and sound. Shared
      * by normal lobby return and by elimination into spectator mode.
      */
-    private void finishGame(boolean lost, boolean wasTeam, boolean cancelled, boolean showTitle) {
-        if (lost) {
-            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_lost();
+    private void finishGame(boolean lost, boolean wasTeam, boolean ranked, boolean showTitle) {
+        // Unranked endings (server shutdown, admin abort, failed start,
+        // internal error) must never affect win/loss statistics or show a
+        // misleading result title.
+        if (ranked) {
+            if (lost) {
+                if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_lost();
+                if (showTitle && player.isOnline())
+                    player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.lost" : "game.lost"), Component.text(""), Title.DEFAULT_TIMES));
+            } else {
+                if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_won();
+                if (showTitle && player.isOnline())
+                    player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.won" : "game.won"), Component.text(""), Title.DEFAULT_TIMES));
+            }
             if (showTitle && player.isOnline())
-                player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.lost" : "game.lost"), Component.text(""), Title.DEFAULT_TIMES));
-        } else {
-            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_won();
-            if (showTitle && player.isOnline())
-                player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.won" : "game.won"), Component.text(""), Title.DEFAULT_TIMES));
+                GameSounds.play(player, lost ? SoundCue.DEFEAT : SoundCue.VICTORY);
+            if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).saveToDatabase();
         }
-
-        // Plugin disable / cancelAllGames reuses staleMate() -> gameEnd(true);
-        // do not play a defeat/victory cue for a match that was merely aborted.
-        if (showTitle && !cancelled && player.isOnline())
-            GameSounds.play(player, lost ? SoundCue.DEFEAT : SoundCue.VICTORY);
-
-        if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).saveToDatabase();
     }
 
     public void openArenaEditorInventory(ArenaEditor arenaEditor) {
         player.openInventory(new EditorOptionsInventory(plugin, this, arenaEditor).getInventory());
+    }
+
+    // ------------------------------------------------------------------
+    // Session snapshot (queue / preparation / match / editor)
+    // ------------------------------------------------------------------
+
+    /** Captures the player's pre-session state once; later calls are no-ops. */
+    public void captureSessionSnapshot() {
+        if (sessionSnapshot == null && player != null) {
+            sessionSnapshot = PlayerSnapshot.capture(player);
+        }
+    }
+
+    /** True when no session currently owns this player. */
+    public boolean isIdle() {
+        return !inGame && !inEditor && !inLobby && !preparing && !spectating && !reconnecting;
+    }
+
+    /**
+     * Restores the pre-session snapshot and clears it. Used by every exit
+     * path so inventory/mode/location cannot leak between sessions.
+     */
+    public void restoreSessionSnapshot() {
+        PlayerSnapshot snapshot = sessionSnapshot;
+        sessionSnapshot = null;
+        if (snapshot != null) {
+            snapshot.restore(player);
+        }
+    }
+
+    public boolean hasSessionSnapshot() {
+        return sessionSnapshot != null;
+    }
+
+    /**
+     * Aborts match participation without win/loss accounting (failed start or
+     * internal error): releases active game state and restores the snapshot.
+     */
+    public void abortGame() {
+        releaseActiveGameState();
+        restoreSessionSnapshot();
     }
 
     public void leaveServer() {
@@ -671,7 +761,7 @@ public class TWPlayer {
             if (watched != null) watched.removeSpectator(this);
         }
         if (preparing) {
-            GameManager.getInstance().leaveQueue(this);
+            gameManager.leaveQueue(this);
             preparing = false;
             track = null;
             game = null;
@@ -683,7 +773,7 @@ public class TWPlayer {
             // the grace is disabled/zero we fall through to the old immediate
             // forfeit path below.
             if (beginReconnectGrace()) return;
-            GameManager.getInstance().leaveQueue(this);
+            gameManager.leaveQueue(this);
             inGame = false;
             track = null;
             game = null;
@@ -691,12 +781,13 @@ public class TWPlayer {
             sidebar = null;
         }
         if (inEditor) {
-            ArenaEditor.closeInstanceByPlayer(this, true);
+            ArenaEditor.closeInstanceByPlayer(this, false);
+            restoreSessionSnapshot();
         }
         if (inLobby) {
-            GameManager.getInstance().leaveQueue(this);
+            gameManager.leaveQueue(this);
         }
-        SkillManager.getInstance().onPlayerLeave(this);
+        skillManager.onPlayerLeave(this);
         PlayerStats.closePlayerInstance(player.getUniqueId());
     }
 
@@ -810,8 +901,12 @@ public class TWPlayer {
         player.removePotionEffect(PotionEffectType.SLOWNESS);
         player.removePotionEffect(PotionEffectType.BLINDNESS);
         player.removePotionEffect(PotionEffectType.JUMP_BOOST);
-        if (player.getPreviousGameMode() != null)
+        if (sessionSnapshot != null) {
+            sessionSnapshot.restore(player);
+            sessionSnapshot = null;
+        } else if (player.getPreviousGameMode() != null) {
             player.setGameMode(player.getPreviousGameMode());
+        }
     }
 
     public int getIncome() {
@@ -835,6 +930,7 @@ public class TWPlayer {
      * teleporting and item creation so every participant follows one path.
      */
     public void enterPreparation(Game game) {
+        captureSessionSnapshot();
         this.preparing = true;
         this.inGame = false;
         this.inLobby = false;
@@ -869,8 +965,10 @@ public class TWPlayer {
             player.setAllowFlight(false);
             player.setFlying(false);
             player.setInvulnerable(false);
-            if (restoreLocation && locationBeforeGame != null) {
-                player.teleport(locationBeforeGame.clone().add(0, 2, 0));
+            if (restoreLocation) {
+                restoreSessionSnapshot();
+            } else if (locationBeforeGame != null) {
+                player.teleport(locationBeforeGame);
             }
         }
     }
@@ -934,6 +1032,14 @@ public class TWPlayer {
 
     public SkillType getSkillType() {
         return skillType;
+    }
+
+    public SkillManager getSkillManager() {
+        return skillManager;
+    }
+
+    public AutoSummonManager getAutoSummonManager() {
+        return autoSummonManager;
     }
 
     public void setSkillType(SkillType skillType) {

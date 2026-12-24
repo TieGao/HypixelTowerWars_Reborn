@@ -5,12 +5,14 @@ import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.util.Vector;
 
@@ -59,14 +61,14 @@ public class EditorClickListener implements Listener {
             case RAIL:
                 if (event.getClickedBlock() == null) return;
                 arenaEditor.addNewWaypoint(event.getClickedBlock().getLocation().clone().add(0, 1, 0));
-                remakeRepeater(player.getInventory().getItem(1), arenaEditor, player);
+                remakeRepeater(findPathSelector(player), arenaEditor, player);
                 break;
             case CLOCK:
                 if (twPlayer.getPlayer().isConversing()) {
                     twPlayer.getPlayer().sendMessage(Lang.c(player, "editor.material.answer_first"));
                     return;
                 }
-                ArenaEditor.closeInstanceByPlayer(twPlayer, true);
+                ArenaEditor.saveInstanceByPlayer(twPlayer);
                 break;
         }
     }
@@ -96,7 +98,11 @@ public class EditorClickListener implements Listener {
                 }
                 break;
             case WRITTEN_BOOK:
-                event.setCancelled(false);
+                // Only the editor's own instruction book may open; never un-cancel
+                // an arbitrary written book held by the player.
+                if (isEditorInstructionsBook(item, player)) {
+                    event.setCancelled(false);
+                }
                 break;
             case OAK_FENCE:
                 if (event.getClickedBlock() == null) return;
@@ -112,7 +118,7 @@ public class EditorClickListener implements Listener {
             case RAIL:
                 if (event.getClickedBlock() == null) return;
                 arenaEditor.removeWaypoint(event.getClickedBlock().getLocation().clone().add(0, 1, 0));
-                remakeRepeater(player.getInventory().getItem(1), arenaEditor, player);
+                remakeRepeater(findPathSelector(player), arenaEditor, player);
                 break;
             case CLOCK:
                 if (twPlayer.getPlayer().isConversing()) {
@@ -123,7 +129,7 @@ public class EditorClickListener implements Listener {
                     player.sendMessage(Lang.c(player, "editor.arena.discard_hint"));
                     return;
                 }
-                ArenaEditor.closeInstanceByPlayer(twPlayer, false);
+                ArenaEditor.discardInstanceByPlayer(twPlayer);
                 break;
         }
     }
@@ -143,5 +149,26 @@ public class EditorClickListener implements Listener {
         }
         repeaterMeta.lore(repeaterMetaLoreComponents);
         repeater.setItemMeta(repeaterMeta);
+    }
+
+    /** Locates the path selector by material instead of assuming hotbar slot 1. */
+    private ItemStack findPathSelector(Player player) {
+        ItemStack[] contents = player.getInventory().getContents();
+        for (int slot = 0; slot < contents.length; slot++) {
+            ItemStack stack = contents[slot];
+            if (stack != null && stack.getType() == Material.REPEATER) {
+                return player.getInventory().getItem(slot);
+            }
+        }
+        return null;
+    }
+
+    private boolean isEditorInstructionsBook(ItemStack item, Player player) {
+        if (item == null || item.getType() != Material.WRITTEN_BOOK) return false;
+        if (!(item.getItemMeta() instanceof BookMeta bookMeta)) return false;
+        Component expectedTitle = Lang.c(Lang.localeOf(player), "editor.book.title");
+        Component expectedAuthor = Lang.c(Lang.localeOf(player), "editor.book.author");
+        return bookMeta.title() != null && bookMeta.title().equals(expectedTitle)
+                && bookMeta.author() != null && bookMeta.author().equals(expectedAuthor);
     }
 }

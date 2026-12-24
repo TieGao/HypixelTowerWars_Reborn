@@ -5,7 +5,7 @@ import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.lang.Lang;
 import org.bukkit.Location;
@@ -40,19 +40,14 @@ import java.util.Random;
  */
 public final class MapEventManager {
 
-    private static MapEventManager instance;
-
     private final Map<Game, EventState> states = new HashMap<>();
     private final Random random = new Random();
+    private final GameManager gameManager;
     private JavaPlugin plugin;
     private BukkitTask task;
 
-    private MapEventManager() {
-    }
-
-    public static synchronized MapEventManager getInstance() {
-        if (instance == null) instance = new MapEventManager();
-        return instance;
+    public MapEventManager(GameManager gameManager) {
+        this.gameManager = gameManager;
     }
 
     // ------------------------------------------------------------------
@@ -78,7 +73,20 @@ public final class MapEventManager {
     // ------------------------------------------------------------------
 
     private void tickAll() {
-        List<Game> games = GameManager.getInstance().getGames();
+        try {
+            tickAllInternal();
+        } catch (RuntimeException ex) {
+            // A broken map event must never kill the global scheduler task and
+            // silently disable every later event for the whole server.
+            if (plugin != null) {
+                plugin.getLogger().severe("Map event tick failed: " + ex);
+                ex.printStackTrace();
+            }
+        }
+    }
+
+    private void tickAllInternal() {
+        List<Game> games = gameManager.getGames();
         if (games.isEmpty()) {
             states.clear();
             return;
@@ -173,7 +181,7 @@ public final class MapEventManager {
      * @return null on success, otherwise {@code no_game}, {@code pending} or {@code no_target}
      */
     public String trigger(String arenaName) {
-        Game game = GameManager.getInstance().getGame(arenaName);
+        Game game = gameManager.getGame(arenaName);
         if (game == null) return "no_game";
         EventState state = states.computeIfAbsent(game, g -> new EventState());
         if (state.pending != null) return "pending";
@@ -190,7 +198,7 @@ public final class MapEventManager {
             world.spawnParticle(Particle.SMOKE, pending.target, 20, 0.6, 0.4, 0.6, 0.02);
             world.spawnParticle(Particle.CLOUD, pending.target.clone().add(0, 4, 0), 10, 0.3, 0.6, 0.3, 0.01);
         }
-        GameSounds.playToTrack(pending.track, SoundCue.MAP_EVENT_WARNING);
+        pending.track.playSound(SoundCue.MAP_EVENT_WARNING);
         for (TWPlayer member : pending.track.getMembers()) {
             if (!member.isOnline()) continue;
             Player player = member.getPlayer();
@@ -208,7 +216,7 @@ public final class MapEventManager {
                     pending.radius / 2.0, 0.4, pending.radius / 2.0, 0.1,
                     Material.ANVIL.createBlockData());
         }
-        GameSounds.playToTrack(track, SoundCue.MAP_EVENT_IMPACT);
+        track.playSound(SoundCue.MAP_EVENT_IMPACT);
 
         int stunnedTowers = 0;
         if (pending.towerStunSeconds > 0) {

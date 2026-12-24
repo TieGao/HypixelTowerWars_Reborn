@@ -1,11 +1,6 @@
 package io.github.pako25.towerWars.Audio;
 
-import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.CustomConfig;
-import io.github.pako25.towerWars.GameManagment.Game;
-import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Tower.TowerType;
-import io.github.pako25.towerWars.TowerWars;
+import io.github.pako25.towerWars.config.CustomConfig;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -16,6 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
@@ -202,34 +198,12 @@ public final class GameSounds {
         }
     }
 
-    /** Plays a cue to every member of a lane/team, personally at their location. */
-    public static void playToTrack(Track track, SoundCue cue) {
-        if (track == null || cue == null) return;
+    /** Plays a cue to every listener personally at their own location. */
+    public static void playToPlayers(Collection<? extends Player> players, SoundCue cue) {
+        if (players == null || cue == null) return;
         if (audibleLayers(cue).isEmpty()) return;
-        List<TWPlayer> members;
-        try {
-            members = new ArrayList<>(track.getMembers());
-        } catch (RuntimeException ex) {
-            return;
-        }
-        for (TWPlayer member : members) {
-            if (member == null) continue;
-            play(member.getPlayer(), cue);
-        }
-    }
-
-    /** Plays a cue to every player in every lane of a running game. */
-    public static void playToGame(Game game, SoundCue cue) {
-        if (game == null || cue == null) return;
-        if (audibleLayers(cue).isEmpty()) return;
-        List<Track> tracks;
-        try {
-            tracks = new ArrayList<>(game.getTrackList());
-        } catch (RuntimeException ex) {
-            return;
-        }
-        for (Track track : tracks) {
-            playToTrack(track, cue);
+        for (Player player : players) {
+            if (player != null) play(player, cue);
         }
     }
 
@@ -237,29 +211,22 @@ public final class GameSounds {
      * Tower-shot cue for the lane, capped by {@code limits.attack_sounds_per_tick}.
      * Called from {@code Tower.resetCooldown()} for every tower that fires.
      */
-    public static void playTowerAttack(Track track, TowerType type) {
-        if (track == null || type == null) return;
-        SoundCue cue = SoundCue.attackCueFor(type);
+    public static void playTowerAttack(long gameTick, Collection<? extends Player> listeners, SoundCue cue) {
         if (cue == null) return;
         if (audibleLayers(cue).isEmpty()) return;
-        Game game = track.getGame();
-        long tick = game == null ? 0L : game.getTickCounter();
-        if (!ATTACK_LIMITER.tryAcquire(tick, attackSoundsPerTick)) return;
-        playToTrack(track, cue);
+        if (!ATTACK_LIMITER.tryAcquire(gameTick, attackSoundsPerTick)) return;
+        playToPlayers(listeners, cue);
     }
 
     /**
      * Kill-reward cue for the lane, capped by {@code limits.kill_sounds_per_tick}.
      * Called from {@code TWMob.despawn(true)} after a monster actually dies.
      */
-    public static void playMobKilled(Track track) {
-        if (track == null) return;
-        SoundCue cue = SoundCue.MOB_KILLED;
+    public static void playMobKilled(long gameTick, Collection<? extends Player> listeners, SoundCue cue) {
+        if (cue == null) return;
         if (audibleLayers(cue).isEmpty()) return;
-        Game game = track.getGame();
-        long tick = game == null ? 0L : game.getTickCounter();
-        if (!KILL_LIMITER.tryAcquire(tick, killSoundsPerTick)) return;
-        playToTrack(track, cue);
+        if (!KILL_LIMITER.tryAcquire(gameTick, killSoundsPerTick)) return;
+        playToPlayers(listeners, cue);
     }
 
     /**
@@ -267,13 +234,13 @@ public final class GameSounds {
      * window. Used for short feedback that arrives in bursts (for example an
      * AoE stun touching a dozen towers in the same tick).
      */
-    public static synchronized void playThrottledToTrack(Track track, SoundCue cue, int maxPerWindow) {
-        if (track == null || cue == null || maxPerWindow <= 0) return;
+    public static synchronized void playThrottled(Collection<? extends Player> listeners, SoundCue cue, int maxPerWindow) {
+        if (listeners == null || cue == null || maxPerWindow <= 0) return;
         if (audibleLayers(cue).isEmpty()) return;
         SoundLimiter limiter = THROTTLED_LIMITERS.computeIfAbsent(cue, ignored -> new SoundLimiter());
         long window = System.currentTimeMillis() / 50L;
         if (!limiter.tryAcquire(window, maxPerWindow)) return;
-        playToTrack(track, cue);
+        playToPlayers(listeners, cue);
     }
 
     // ------------------------------------------------------------------
@@ -352,7 +319,7 @@ public final class GameSounds {
 
     private static Logger logger() {
         try {
-            JavaPlugin plugin = TowerWars.getPlugin();
+            JavaPlugin plugin = CustomConfig.getPlugin();
             return plugin == null ? null : plugin.getLogger();
         } catch (RuntimeException ex) {
             return null;

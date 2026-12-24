@@ -7,6 +7,12 @@ import io.github.pako25.towerWars.lang.Lang;
 import java.util.List;
 
 public class LeaveGame implements SubcommandHandler {
+    private final GameManager gameManager;
+
+    public LeaveGame(GameManager gameManager) {
+        this.gameManager = gameManager;
+    }
+
     @Override
     public void onCommand(TWPlayer twPlayer, String[] args) {
         if (!twPlayer.getPlayer().hasPermission("towerwars.play")) {
@@ -27,7 +33,6 @@ public class LeaveGame implements SubcommandHandler {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "leave.usage"));
             return;
         }
-        GameManager gameManager = GameManager.getInstance();
         gameManager.leaveQueue(twPlayer);
     }
 

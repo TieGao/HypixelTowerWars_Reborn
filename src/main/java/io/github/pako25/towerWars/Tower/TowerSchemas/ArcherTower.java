@@ -134,7 +134,7 @@ public class ArcherTower extends Tower {
         velocity.setY(velocity.getY() + 0.008 * distance);
         Arrow arrow = creature.launchProjectile(Arrow.class, velocity);
         arrow.setShooter(creature);
-        ProjectileDespawnListener.getInstance().addEntityUUID(arrow.getUniqueId());
+        track.getGame().getGameManager().getProjectileDespawnListener().addEntityUUID(arrow.getUniqueId());
     }
 
     public void cleanup() {

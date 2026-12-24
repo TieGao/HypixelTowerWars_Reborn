@@ -1,6 +1,7 @@
 package io.github.pako25.towerWars.Audio;
 
 import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.Tower.TowerSoundCue;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumMap;
@@ -64,7 +65,7 @@ class SoundRulesTest {
         Map<SoundCue, TowerType> seen = new EnumMap<>(SoundCue.class);
         int attacking = 0;
         for (TowerType type : TowerType.values()) {
-            SoundCue cue = SoundCue.attackCueFor(type);
+            SoundCue cue = TowerSoundCue.attackCueFor(type);
             if (type == TowerType.VILLAGER) {
                 assertNull(cue, "Villager is a support tower and must not have a shot cue");
                 continue;
@@ -76,7 +77,7 @@ class SoundRulesTest {
         }
         assertEquals(TowerType.values().length - 1, attacking);
         assertEquals(TowerType.values().length - 1, seen.size());
-        assertNull(SoundCue.attackCueFor(null));
+        assertNull(TowerSoundCue.attackCueFor(null));
     }
 
     // ------------------------------------------------------------ key normalization

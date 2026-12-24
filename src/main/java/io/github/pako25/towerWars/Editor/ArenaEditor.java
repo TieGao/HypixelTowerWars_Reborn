@@ -1,8 +1,7 @@
 package io.github.pako25.towerWars.Editor;
 
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.GameManager;
-import io.github.pako25.towerWars.Main;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
@@ -13,18 +12,31 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.conversations.Conversation;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
+import java.io.File;
 import java.util.*;
+import java.util.regex.Pattern;
 
 public class ArenaEditor {
     private static final List<ArenaEditor> EditorList = new ArrayList<>();
-    private final CustomConfig config;
+    /** Arena names end up in file names and config.yml; keep them path-safe. */
+    private static final Pattern ARENA_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    private static boolean quitListenerRegistered = false;
+    private static final int SLOT_INSTRUCTIONS_BOOK = 6;
+    private static final int SLOT_OPTIONS = 7;
+    private static final int SLOT_EXIT = 8;
+    private CustomConfig config;
     private final List<NamedTextColor> availableColors;
     private final Vector[] trackBounds = new Vector[4];
     private final ArrayList<ArrayList<Vector>> paths = new ArrayList<ArrayList<Vector>>();
@@ -32,6 +44,12 @@ public class ArenaEditor {
     private final String arenaName;
     private final TWPlayer twPlayer;
     private final JavaPlugin plugin;
+    /** True while this arena only exists as an in-memory draft. */
+    private final boolean newArena;
+    /** True once this draft has been written to config.yml's arenas list. */
+    private boolean registeredInConfig = false;
+    private boolean materialPromptActive = false;
+    private Conversation materialConversation;
     private String worldName;
     private boolean enabled;
     private static final Map<String, ItemStack> instructionsBooks = new HashMap<>();
@@ -41,62 +59,122 @@ public class ArenaEditor {
     private int selectedPathIndex = 0;
     private Location lobbySpawn;
     private Material towerPlaceMaterial;
+    private GameManager gameManager;
 
-    public static void newInstance(String arenaName, TWPlayer twPlayer) {
+    public static void newInstance(String arenaName, TWPlayer twPlayer, GameManager gameManager) {
+        if (arenaName == null || !ARENA_NAME_PATTERN.matcher(arenaName).matches()) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "arena.configure.usage"));
+            return;
+        }
         for (ArenaEditor arenaEditor : EditorList) {
             if (arenaEditor.getArenaName().equals(arenaName)) {
                 twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.already_editing"));
                 return;
             }
         }
-        EditorList.add(new ArenaEditor(arenaName, twPlayer));
+        EditorList.add(new ArenaEditor(arenaName, twPlayer, gameManager));
     }
 
-    public static void closeInstanceByPlayer(TWPlayer twPlayer, boolean save) {
-        Iterator<ArenaEditor> iterator = EditorList.iterator();
-        while (iterator.hasNext()) {
-            ArenaEditor arenaEditor = iterator.next();
-            if (arenaEditor.isPlayerEditor(twPlayer.getPlayer().getUniqueId())) {
-                if (save) {
-                    arenaEditor.saveConfig();
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.saved"));
-                } else {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.discarded"));
+    /**
+     * Closes the editor without saving. Kept with the historical boolean parameter
+     * for source compatibility: its value is deliberately ignored, because a
+     * disconnect/server-shutdown close must never persist an unconfirmed draft.
+     */
+    @Deprecated
+    public static void closeInstanceByPlayer(TWPlayer twPlayer, boolean ignoredSave) {
+        closeInstanceByPlayer(twPlayer, false, true);
+    }
+
+    /** Explicit save action (command or editor exit item): validate, save, close. */
+    public static void saveInstanceByPlayer(TWPlayer twPlayer) {
+        closeInstanceByPlayer(twPlayer, true, true);
+    }
+
+    /** Explicit discard action (command or sneak-right-click exit item). */
+    public static void discardInstanceByPlayer(TWPlayer twPlayer) {
+        closeInstanceByPlayer(twPlayer, false, true);
+    }
+
+    /**
+     * @param explicitSave true only for a caller-initiated save action.
+     * @param notify send chat feedback; false on disconnect/server shutdown.
+     */
+    private static void closeInstanceByPlayer(TWPlayer twPlayer, boolean explicitSave, boolean notify) {
+        UUID uuid = twPlayer.getPlayer().getUniqueId();
+
+        List<ArenaEditor> targets = new ArrayList<>();
+        for (ArenaEditor arenaEditor : EditorList) {
+            if (arenaEditor.isPlayerEditor(uuid)) targets.add(arenaEditor);
+        }
+        if (targets.isEmpty()) return;
+
+        boolean closed = false;
+        for (ArenaEditor arenaEditor : targets) {
+            if (explicitSave) {
+                if (!arenaEditor.saveConfig()) {
+                    if (notify) {
+                        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.invalid_config"));
+                    }
+                    // Keep the session open: the draft must not be lost/overwritten
+                    // because a save attempt failed.
+                    continue;
                 }
-                iterator.remove();
+                if (notify) twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.saved"));
+            } else {
+                arenaEditor.discardDraft();
+                if (notify) twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.discarded"));
             }
+            arenaEditor.detachFromPlayer();
+            EditorList.remove(arenaEditor);
+            closed = true;
         }
 
+        if (!closed) return;
         twPlayer.setInEditor(false);
         twPlayer.setActiveArenaEditor(null);
-        twPlayer.getPlayer().getInventory().clear();
-        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.quit"));
+        if (notify) twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.quit"));
     }
 
     public static void closeAllEditors() {
-        for (ArenaEditor arenaEditor : EditorList) {
-            arenaEditor.saveConfig();
+        // Plugin disable / server shutdown: never persist unconfirmed drafts.
+        JavaPlugin plugin = CustomConfig.getPlugin();
+        for (ArenaEditor arenaEditor : new ArrayList<>(EditorList)) {
+            try {
+                arenaEditor.discardDraft();
+                arenaEditor.detachFromPlayer();
+            } catch (RuntimeException e) {
+                // One broken session must not leave the rest registered.
+                plugin.getLogger().severe("Could not close editor for arena '" + arenaEditor.getArenaName()
+                        + "': " + e.getMessage());
+            }
         }
         EditorList.clear();
     }
 
-    private ArenaEditor(String arenaName, TWPlayer twPlayer) {
+    private ArenaEditor(String arenaName, TWPlayer twPlayer, GameManager gameManager) {
         this.arenaName = arenaName;
         this.twPlayer = twPlayer;
-        this.plugin = JavaPlugin.getPlugin(Main.class);
-        this.availableColors = GameManager.getInstance().getAllColors();
+        this.plugin = CustomConfig.getPlugin();
+        this.gameManager = gameManager;
+        this.availableColors = gameManager.getAllColors();
+        ensureQuitListener();
 
-        List<String> allArenas = GameManager.getInstance().getAllArenas();
+        List<String> allArenas = gameManager.getAllArenas();
         if (allArenas.contains(arenaName)) {
+            this.newArena = false;
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.existing"));
             config = CustomConfig.getCustomConfig(arenaName);
+            if (config == null) {
+                CustomConfig.setup(arenaName);
+                config = CustomConfig.getCustomConfig(arenaName);
+            }
             config.reload();
             loadExistingArena();
         } else {
+            this.newArena = true;
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.creating", arenaName));
-            CustomConfig.setup(arenaName);
-            config = CustomConfig.getCustomConfig(arenaName);
-            GameManager.getInstance().addArenaToAllArenas(arenaName);
+            // Do not create <arena>.yml nor touch config.yml's arenas until an
+            // explicit save passes validation (see saveConfig()).
         }
 
         enterEditingMode();
@@ -108,62 +186,114 @@ public class ArenaEditor {
     }
 
     private void enterEditingMode() {
+        // P0-08: capture the player's pre-editor state once; every exit path
+        // (explicit save/discard, disconnect, plugin disable) restores it.
+        twPlayer.captureSessionSnapshot();
         twPlayer.setInEditor(true);
         twPlayer.setActiveArenaEditor(this);
         if (!trackSpawns.isEmpty()) {
-            twPlayer.getPlayer().teleport(trackSpawns.getFirst().clone().add(0, 1, 0));
+            Location firstSpawn = trackSpawns.getFirst();
+            if (firstSpawn.getWorld() != null) {
+                twPlayer.getPlayer().teleport(firstSpawn.clone().add(0, 1, 0));
+            } else {
+                plugin.getLogger().warning("Arena '" + arenaName
+                        + "' has a first track spawn without a loaded world; not teleporting the editor.");
+            }
         }
         twPlayer.getPlayer().setGameMode(GameMode.CREATIVE);
         giveDefaultInventory();
     }
 
     private void loadExistingArena() {
-        //ENABLED
-        enabled = false; //config.getCustomFile().getBoolean("enabled");
+        FileConfiguration cfg = config.getCustomFile();
 
-        //ARENA LOBBY SPAWN
-        List<?> locationRaw = config.getCustomFile().getList("lobbyLocation");
+        // ENABLED -- read the real value; saving an enabled arena must never
+        // silently disable it.
+        enabled = cfg.getBoolean("enabled", false);
+
+        // WORLD NAME must be read before any coordinate: Locations must belong to
+        // the arena's configured world, not to the admin's current world.
+        worldName = cfg.getString("worldName");
+        if (worldName != null) {
+            worldName = worldName.trim();
+            if (worldName.isEmpty()) worldName = null;
+        }
+        World world = resolveWorld(worldName);
+        if (worldName != null && world == null) {
+            plugin.getLogger().warning("Arena '" + arenaName + "' references world '" + worldName
+                    + "' which is not loaded; coordinates are loaded without a world.");
+        }
+
+        // ARENA LOBBY SPAWN
+        List<?> locationRaw = cfg.getList("lobbyLocation");
         if (locationRaw == null || locationRaw.size() != 3) {
             lobbySpawn = null;
         } else {
-            lobbySpawn = new Location(twPlayer.getPlayer().getWorld(), (int) locationRaw.get(0), (int) locationRaw.get(1), (int) locationRaw.get(2));
+            Integer x = coordinateAt(locationRaw, 0);
+            Integer y = coordinateAt(locationRaw, 1);
+            Integer z = coordinateAt(locationRaw, 2);
+            if (x == null || y == null || z == null) {
+                plugin.getLogger().warning("Invalid lobbyLocation entry for arena '" + arenaName + "': " + locationRaw);
+                lobbySpawn = null;
+            } else {
+                lobbySpawn = new Location(world, x, y, z);
+            }
         }
 
-        //WORLD NAME
-        worldName = config.getCustomFile().getString("worldName");
-
-        //SPAWNS
-        List<?> spawnsRaw = config.getCustomFile().getList("trackSpawns");
+        // SPAWNS
+        List<?> spawnsRaw = cfg.getList("trackSpawns");
         if (spawnsRaw != null) {
             for (Object spawnObj : spawnsRaw) {
                 if (!(spawnObj instanceof List<?> coords) || coords.size() != 3) {
-                    plugin.getLogger().warning("Invalid trackSpawn entry, removing: " + spawnObj);
+                    plugin.getLogger().warning("Invalid trackSpawn entry, skipping: " + spawnObj);
                     continue;
                 }
-                World world = twPlayer.getPlayer().getWorld();
-                trackSpawns.add(new Location(world, (int) coords.get(0), (int) coords.get(1), (int) coords.get(2)));
+                Integer x = coordinateAt(coords, 0);
+                Integer y = coordinateAt(coords, 1);
+                Integer z = coordinateAt(coords, 2);
+                if (x == null || y == null || z == null) {
+                    plugin.getLogger().warning("Invalid trackSpawn entry, skipping: " + spawnObj);
+                    continue;
+                }
+                trackSpawns.add(new Location(world, x, y, z));
             }
-
+            // Truncate instead of returning: trackBounds/paths/towerPlaceMaterial
+            // below still have to load, otherwise a later save can NPE or erase them.
             if (trackSpawns.size() > availableColors.size()) {
-                plugin.getLogger().warning("You can't have more than " + availableColors.size() + " track spawns! Some will be removed!");
-                return;
+                plugin.getLogger().warning("Arena '" + arenaName + "' has more than " + availableColors.size()
+                        + " track spawns! Extra entries will be removed.");
+                while (trackSpawns.size() > availableColors.size()) {
+                    trackSpawns.removeLast();
+                }
             }
         }
 
-        //BOUNDS
-        List<?> boundsRaw = config.getCustomFile().getList("trackBounds");
+        // BOUNDS
+        List<?> boundsRaw = cfg.getList("trackBounds");
         if (boundsRaw != null) {
-            for (int i = 0; i < boundsRaw.size(); i++) {
+            if (boundsRaw.size() > trackBounds.length) {
+                plugin.getLogger().warning("Arena '" + arenaName + "' has " + boundsRaw.size()
+                        + " trackBounds entries; only the first " + trackBounds.length + " are loaded.");
+            }
+            int boundCount = Math.min(boundsRaw.size(), trackBounds.length);
+            for (int i = 0; i < boundCount; i++) {
                 if (!(boundsRaw.get(i) instanceof List<?> coords) || coords.size() != 3) {
-                    plugin.getLogger().warning("Invalid trackBounds entry, removing: " + boundsRaw.get(i));
+                    plugin.getLogger().warning("Invalid trackBounds entry, skipping: " + boundsRaw.get(i));
                     continue;
                 }
-                trackBounds[i] = (new Vector((int) coords.get(0), (int) coords.get(1), (int) coords.get(2)));
+                Integer x = coordinateAt(coords, 0);
+                Integer y = coordinateAt(coords, 1);
+                Integer z = coordinateAt(coords, 2);
+                if (x == null || y == null || z == null) {
+                    plugin.getLogger().warning("Invalid trackBounds entry, skipping: " + boundsRaw.get(i));
+                    continue;
+                }
+                trackBounds[i] = new Vector(x, y, z);
             }
         }
 
-        //PATHS
-        List<?> rawPaths = config.getCustomFile().getList("paths");
+        // PATHS
+        List<?> rawPaths = cfg.getList("paths");
         if (rawPaths != null) {
             for (Object rawPathObj : rawPaths) {
                 if (!(rawPathObj instanceof List<?> rawPathList)) {
@@ -177,8 +307,14 @@ public class ArenaEditor {
                         plugin.getLogger().warning("Invalid coordinate, skipping: " + coordObj);
                         continue;
                     }
-
-                    path.add(new Vector((int) coordList.get(0), (int) coordList.get(1), (int) coordList.get(2)));
+                    Integer x = coordinateAt(coordList, 0);
+                    Integer y = coordinateAt(coordList, 1);
+                    Integer z = coordinateAt(coordList, 2);
+                    if (x == null || y == null || z == null) {
+                        plugin.getLogger().warning("Invalid coordinate, skipping: " + coordObj);
+                        continue;
+                    }
+                    path.add(new Vector(x, y, z));
                 }
 
                 if (!path.isEmpty()) {
@@ -187,71 +323,222 @@ public class ArenaEditor {
             }
         }
 
-        //TOWER PLACE MATERIAL
-        String towerPlaceMaterialRaw = config.getCustomFile().getString("towerPlaceMaterial");
+        // TOWER PLACE MATERIAL
+        String towerPlaceMaterialRaw = cfg.getString("towerPlaceMaterial");
         if (towerPlaceMaterialRaw != null) {
             towerPlaceMaterial = Material.matchMaterial(towerPlaceMaterialRaw, false);
         }
     }
 
-    private void saveConfig() {
-        FileConfiguration cfg = config.getCustomFile();
-        cfg.set("worldName", worldName);
+    private World resolveWorld(String name) {
+        return name == null ? null : plugin.getServer().getWorld(name);
+    }
 
-        List<List<Integer>> trackSpawnsFormattedList = new ArrayList<>();
-        for (Location trackSpawn : trackSpawns) {
-            trackSpawnsFormattedList.add(List.of(trackSpawn.getBlockX(), trackSpawn.getBlockY(), trackSpawn.getBlockZ()));
+    private static Integer coordinateAt(List<?> coords, int index) {
+        Object value = coords.get(index);
+        return value instanceof Number number ? number.intValue() : null;
+    }
+
+    private boolean saveConfig() {
+        if (!verifyConfigurationValidity()) {
+            return false;
         }
-        cfg.set("trackSpawns", trackSpawnsFormattedList);
-
-        List<List<Integer>> trackBoundsFormattedList = new ArrayList<>();
-        for (Vector trackBound : trackBounds) {
-            if (trackBound == null) continue;
-            trackBoundsFormattedList.add(List.of(trackBound.getBlockX(), trackBound.getBlockY(), trackBound.getBlockZ()));
-        }
-        cfg.set("trackBounds", trackBoundsFormattedList);
-
-        // The editor only ever edits the single shared rectangle. When an arena was
-        // authored with per-lane bounds (generated offline, e.g. by
-        // tools/build_real_arena.py for mirrored maps), saving from the editor must
-        // not silently drop that section -- Track prefers trackBoundsPerLane, so
-        // removing it would quietly move every lane's tower area.
-        if (cfg.getList("trackBoundsPerLane") != null) {
-            plugin.getLogger().info("Keeping existing trackBoundsPerLane in " + config.getCustomFile().getName()
-                    + "; the editor only edits the shared trackBounds.");
-        }
-
-        List<List<List<Integer>>> pathsFormattedList = new ArrayList<>();
-        for (ArrayList<Vector> path : paths) {
-            List<List<Integer>> pathFormattedList = new ArrayList<>();
-            for (Vector waypoint : path) {
-                pathFormattedList.add(List.of(waypoint.getBlockX(), waypoint.getBlockY(), waypoint.getBlockZ()));
+        try {
+            if (config == null) {
+                CustomConfig.setup(arenaName);
+                config = CustomConfig.getCustomConfig(arenaName);
             }
-            pathsFormattedList.add(pathFormattedList);
+            FileConfiguration cfg = config.getCustomFile();
+            cfg.set("worldName", worldName);
+
+            List<List<Integer>> trackSpawnsFormattedList = new ArrayList<>();
+            for (Location trackSpawn : trackSpawns) {
+                trackSpawnsFormattedList.add(List.of(trackSpawn.getBlockX(), trackSpawn.getBlockY(), trackSpawn.getBlockZ()));
+            }
+            cfg.set("trackSpawns", trackSpawnsFormattedList);
+
+            List<List<Integer>> trackBoundsFormattedList = new ArrayList<>();
+            for (Vector trackBound : trackBounds) {
+                if (trackBound == null) continue;
+                trackBoundsFormattedList.add(List.of(trackBound.getBlockX(), trackBound.getBlockY(), trackBound.getBlockZ()));
+            }
+            cfg.set("trackBounds", trackBoundsFormattedList);
+
+            // The editor only ever edits the single shared rectangle. When an arena was
+            // authored with per-lane bounds (generated offline, e.g. by
+            // tools/build_real_arena.py for mirrored maps), saving from the editor must
+            // not silently drop that section -- Track prefers trackBoundsPerLane, so
+            // removing it would quietly move every lane's tower area.
+            if (cfg.getList("trackBoundsPerLane") != null) {
+                plugin.getLogger().info("Keeping existing trackBoundsPerLane in " + config.getCustomFile().getName()
+                        + "; the editor only edits the shared trackBounds.");
+            }
+
+            List<List<List<Integer>>> pathsFormattedList = new ArrayList<>();
+            for (ArrayList<Vector> path : paths) {
+                List<List<Integer>> pathFormattedList = new ArrayList<>();
+                for (Vector waypoint : path) {
+                    pathFormattedList.add(List.of(waypoint.getBlockX(), waypoint.getBlockY(), waypoint.getBlockZ()));
+                }
+                pathsFormattedList.add(pathFormattedList);
+            }
+            cfg.set("paths", pathsFormattedList);
+
+            // Same rule as trackBoundsPerLane above: per-lane paths are generated
+            // offline for mirrored/rotated maps and Track prefers them over the
+            // shared list. The editor only edits the shared paths, so it must leave
+            // pathsPerLane in place and say so instead of appearing to "not save".
+            if (cfg.getList("pathsPerLane") != null) {
+                plugin.getLogger().info("Keeping existing pathsPerLane in " + config.getCustomFile().getName()
+                        + "; the editor only edits shared paths, pathsPerLane stays unchanged.");
+            }
+
+            if (lobbySpawn == null) {
+                cfg.set("lobbyLocation", null);
+            } else {
+                List<Integer> lobbySpawnList = new ArrayList<>(List.of(lobbySpawn.getBlockX(), lobbySpawn.getBlockY(), lobbySpawn.getBlockZ()));
+                cfg.set("lobbyLocation", lobbySpawnList);
+            }
+
+            if (towerPlaceMaterial == null) {
+                cfg.set("towerPlaceMaterial", null);
+            } else {
+                cfg.set("towerPlaceMaterial", towerPlaceMaterial.name());
+            }
+
+            cfg.set("enabled", enabled);
+
+            config.save();
+        } catch (RuntimeException e) {
+            plugin.getLogger().severe("Could not save arena '" + arenaName + "': " + e.getMessage());
+            if (newArena && !registeredInConfig) deleteArenaFile();
+            return false;
         }
-        cfg.set("paths", pathsFormattedList);
-
-        // Same rule as trackBoundsPerLane above: per-lane paths are generated
-        // offline for mirrored/rotated maps and Track prefers them over the
-        // shared list. The editor only edits the shared paths, so it must leave
-        // pathsPerLane in place and say so instead of appearing to "not save".
-        if (cfg.getList("pathsPerLane") != null) {
-            plugin.getLogger().info("Keeping existing pathsPerLane in " + config.getCustomFile().getName()
-                    + "; the editor only edits shared paths, pathsPerLane stays unchanged.");
+        if (newArena && !registeredInConfig) {
+            if (!registerInConfig()) {
+                deleteArenaFile();
+                return false;
+            }
         }
+        return true;
+    }
 
-        if (lobbySpawn == null) {
-            cfg.set("lobbyLocation", null);
-        } else {
-            List<Integer> lobbySpawnList = new ArrayList<>(List.of(lobbySpawn.getBlockX(), lobbySpawn.getBlockY(), lobbySpawn.getBlockZ()));
-            cfg.set("lobbyLocation", lobbySpawnList);
+    /** Writes a validated new arena into config.yml's arenas list exactly once. */
+    private boolean registerInConfig() {
+        List<String> allArenas = gameManager.getAllArenas();
+        boolean added = !allArenas.contains(arenaName);
+        if (added) allArenas.add(arenaName);
+        try {
+            CustomConfig mainConfig = CustomConfig.getCustomConfig("config");
+            if (mainConfig == null) throw new IllegalStateException("config.yml is not loaded");
+            mainConfig.getCustomFile().set("arenas", new ArrayList<>(allArenas));
+            mainConfig.save();
+            registeredInConfig = true;
+            return true;
+        } catch (RuntimeException e) {
+            if (added) allArenas.remove(arenaName);
+            plugin.getLogger().severe("Could not register arena '" + arenaName + "' in config.yml: " + e.getMessage());
+            return false;
         }
+    }
 
-        cfg.set("towerPlaceMaterial", towerPlaceMaterial.name());
+    /** Discards an unconfirmed draft and rolls back every trace of a new arena. */
+    private void discardDraft() {
+        if (!newArena || registeredInConfig) return;
 
-        cfg.set("enabled", enabled);
+        List<String> allArenas = gameManager.getAllArenas();
+        if (allArenas.remove(arenaName)) {
+            try {
+                CustomConfig mainConfig = CustomConfig.getCustomConfig("config");
+                if (mainConfig != null) {
+                    mainConfig.getCustomFile().set("arenas", new ArrayList<>(allArenas));
+                    mainConfig.save();
+                }
+            } catch (RuntimeException e) {
+                plugin.getLogger().severe("Could not roll back arena '" + arenaName + "' from config.yml: " + e.getMessage());
+            }
+        }
+        deleteArenaFile();
+    }
 
-        config.save();
+    private void deleteArenaFile() {
+        File arenaFile = new File(plugin.getDataFolder(), arenaName + ".yml");
+        if (arenaFile.exists() && !arenaFile.delete()) {
+            plugin.getLogger().warning("Could not delete discarded arena file " + arenaFile.getAbsolutePath());
+        }
+    }
+
+    /** Clears per-session state without touching the saved configuration. */
+    private void detachFromPlayer() {
+        clearMaterialPrompt();
+        twPlayer.setInEditor(false);
+        twPlayer.setActiveArenaEditor(null);
+        Player player = twPlayer.getPlayer();
+        if (player != null && player.isOnline()) {
+            player.closeInventory();
+        }
+        if (twPlayer.hasSessionSnapshot()) {
+            twPlayer.restoreSessionSnapshot();
+        } else if (player != null && player.isOnline()) {
+            // Legacy/partial session without a snapshot: at least drop editor items.
+            player.getInventory().clear();
+        }
+    }
+
+    /**
+     * Disconnect safety net: close the draft as a discard before
+     * TWPlayer.leaveServer() reaches its own close call. Registered at LOWEST so
+     * it runs before the normal quit listener; P0-08's session snapshot then
+     * restores the player's inventory/GameMode/location.
+     */
+    private static void ensureQuitListener() {
+        if (quitListenerRegistered) return;
+        quitListenerRegistered = true;
+        JavaPlugin plugin = CustomConfig.getPlugin();
+        plugin.getServer().getPluginManager().registerEvents(new Listener() {
+            @EventHandler(priority = EventPriority.LOWEST)
+            public void onPlayerQuit(PlayerQuitEvent event) {
+                TWPlayer quitting = TWPlayer.getTWPlayer(event.getPlayer().getUniqueId());
+                if (quitting == null || !quitting.isInEditor()) return;
+                closeInstanceByPlayer(quitting, false, false);
+            }
+        }, plugin);
+    }
+
+    public void beginMaterialPrompt(Conversation conversation) {
+        materialConversation = conversation;
+        materialPromptActive = true;
+    }
+
+    public void endMaterialPrompt() {
+        materialPromptActive = false;
+        materialConversation = null;
+    }
+
+    /**
+     * Releases the freeze applied for the material-name conversation. Safe to
+     * call multiple times: only the first call restores invulnerability,
+     * potion effects and GameMode.
+     */
+    public void endMaterialPromptAndUnfreeze() {
+        if (!materialPromptActive) return;
+        materialPromptActive = false;
+        materialConversation = null;
+        try {
+            twPlayer.unfreeze();
+        } catch (RuntimeException e) {
+            plugin.getLogger().warning("Could not unfreeze " + twPlayer.getPlayer().getName()
+                    + " after material input: " + e.getMessage());
+        }
+    }
+
+    private void clearMaterialPrompt() {
+        Conversation conversation = materialConversation;
+        Player player = twPlayer.getPlayer();
+        if (conversation != null && player != null && player.isOnline() && player.isConversing()) {
+            player.abandonConversation(conversation);
+        }
+        endMaterialPromptAndUnfreeze();
     }
 
     public void giveDefaultInventory() {
@@ -269,9 +556,9 @@ public class ArenaEditor {
         saveItemMeta.lore(Lang.list(player, "editor.item.exit.lore"));
         saveItem.setItemMeta(saveItemMeta);
 
-        player.getInventory().setItem(7, optionsItem);
-        player.getInventory().setItem(6, getInstructionsBook(Lang.localeOf(player)));
-        player.getInventory().setItem(8, saveItem);
+        player.getInventory().setItem(SLOT_OPTIONS, optionsItem);
+        player.getInventory().setItem(SLOT_INSTRUCTIONS_BOOK, getInstructionsBook(Lang.localeOf(player)));
+        player.getInventory().setItem(SLOT_EXIT, saveItem);
     }
 
     public Location removeLastTrackSpawn() {
@@ -450,9 +737,11 @@ public class ArenaEditor {
         if (getTrackBoundsLength() != 4) return false;
         if (paths.isEmpty()) return false;
         for (Location location : trackSpawns) {
-            if (isWorldInvalid(location.getWorld().getName())) return false;
+            World spawnWorld = location.getWorld();
+            if (spawnWorld == null || isWorldInvalid(spawnWorld.getName())) return false;
         }
         for (Vector v1 : trackBounds) {
+            if (v1 == null) return false;
             int inlineCounter = 0;
             for (Vector v2 : trackBounds) {
                 if (!v1.equals(v2)) {
@@ -536,17 +825,19 @@ public class ArenaEditor {
     }
 
     public void setEnabled(boolean enabled) {
-        if (enabled) {
-            enabled = verifyConfigurationValidity();
-            if (!enabled) {
-                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.invalid_config"));
-            }
+        if (enabled && !verifyConfigurationValidity()) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.invalid_config"));
+            return;
         }
         this.enabled = enabled;
     }
 
     public void setWorldName(String worldName) {
-        this.worldName = worldName;
+        if (worldName == null || worldName.isBlank()) {
+            this.worldName = null;
+        } else {
+            this.worldName = worldName.trim();
+        }
     }
 
     public String getArenaName() {

@@ -10,6 +10,12 @@ import java.util.List;
 import java.util.Locale;
 
 public class JoinGame implements SubcommandHandler {
+    private final GameManager gameManager;
+
+    public JoinGame(GameManager gameManager) {
+        this.gameManager = gameManager;
+    }
+
     @Override
     public void onCommand(TWPlayer twPlayer, String[] args) {
         if (!twPlayer.getPlayer().hasPermission("towerwars.play")) {
@@ -33,7 +39,7 @@ public class JoinGame implements SubcommandHandler {
             return;
         }
         String arena = args[0];
-        GameManager queue = GameManager.getInstance();
+        GameManager queue = gameManager;
 
         TeamMode mode;
         if (args.length == 2) {
@@ -57,7 +63,7 @@ public class JoinGame implements SubcommandHandler {
             return;
         }
 
-        if (!GameManager.getInstance().isArenaEnabled(arena)) {
+        if (!gameManager.isArenaEnabled(arena)) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.arena_disabled"));
             return;
         }
@@ -78,10 +84,10 @@ public class JoinGame implements SubcommandHandler {
         if (args.length == 2) {
             List<String> modes = new ArrayList<>();
             modes.add(TeamMode.SOLO.key());
-            if (GameManager.getInstance().isTeamModeEnabled()) modes.add(TeamMode.TEAM.key());
+            if (gameManager.isTeamModeEnabled()) modes.add(TeamMode.TEAM.key());
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return modes.stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        return GameManager.getInstance().getAvailableArenas();
+        return gameManager.getAvailableArenas();
     }
 }

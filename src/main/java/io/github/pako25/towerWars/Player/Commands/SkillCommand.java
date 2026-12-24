@@ -19,10 +19,13 @@ import java.util.Locale;
  */
 public final class SkillCommand {
 
-    private SkillCommand() {
+    private final SkillManager skillManager;
+
+    public SkillCommand(SkillManager skillManager) {
+        this.skillManager = skillManager;
     }
 
-    public static void run(TWPlayer twPlayer, String[] args) {
+    public void run(TWPlayer twPlayer, String[] args) {
         if (twPlayer == null) return;
         Player player = twPlayer.getPlayer();
         if (!player.hasPermission("towerwars.skill")) {
@@ -36,11 +39,11 @@ public final class SkillCommand {
         if (twPlayer.isInGame() || twPlayer.isSpectating()) {
             player.sendMessage(Lang.c(player, "skill.locked_in_game"));
             player.sendMessage(Lang.c(player, "skill.current",
-                    Lang.c(player, SkillManager.getInstance().getActiveSkill(twPlayer).nameKey())));
+                    Lang.c(player, skillManager.getActiveSkill(twPlayer).nameKey())));
             return;
         }
         if (args.length == 0) {
-            SkillManager.getInstance().openMenu(twPlayer);
+            skillManager.openMenu(twPlayer);
             return;
         }
         SkillType skill = SkillType.fromString(args[0]);
@@ -49,10 +52,10 @@ public final class SkillCommand {
             player.sendMessage(Lang.c(player, "skill.usage"));
             return;
         }
-        SkillManager.getInstance().selectSkill(twPlayer, skill);
+        skillManager.selectSkill(twPlayer, skill);
     }
 
-    public static List<String> tabComplete(TWPlayer twPlayer, String[] args) {
+    public List<String> tabComplete(TWPlayer twPlayer, String[] args) {
         if (twPlayer == null) return List.of();
         Player player = twPlayer.getPlayer();
         if (!player.hasPermission("towerwars.skill") || twPlayer.isInGame() || twPlayer.isSpectating()) return List.of();

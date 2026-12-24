@@ -18,7 +18,7 @@ public class TPOnHit implements OnHitAbility {
     public void onHit() {
         // Fast-firing towers can hit an Endermite several times per second;
         // cap the teleport cue to two per ~50 ms window.
-        GameSounds.playThrottledToTrack(twMob.getTrack(), SoundCue.MOB_BLINK, 2);
+        GameSounds.playThrottled(twMob.getTrack().getOnlinePlayers(), SoundCue.MOB_BLINK, 2);
         twMob.getMobNavigation().skipBlocks(distance);
     }
 

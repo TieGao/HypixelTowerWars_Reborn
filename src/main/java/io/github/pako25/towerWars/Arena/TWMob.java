@@ -6,11 +6,12 @@ import io.github.pako25.towerWars.Arena.MobData.MobNavigation;
 import io.github.pako25.towerWars.Arena.MobData.MobState;
 import io.github.pako25.towerWars.Arena.MobData.MobStates;
 import io.github.pako25.towerWars.Audio.GameSounds;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.Audio.SoundCue;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.PlayerStats;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerSchemas.AttackType;
 import net.kyori.adventure.text.Component;
@@ -466,7 +467,9 @@ public class TWMob {
             giveKillBonuses();
             // Only reached for an actual kill (death abilities may cancel the
             // despawn above; portal swallows go through swallowBySkill instead).
-            GameSounds.playMobKilled(track);
+            GameSounds.playMobKilled(
+                    track.getGame() == null ? 0L : track.getGame().getTickCounter(),
+                    track.getOnlinePlayers(), SoundCue.MOB_KILLED);
         }
 
         return true;

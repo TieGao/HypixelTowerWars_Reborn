@@ -6,7 +6,7 @@ import io.github.pako25.towerWars.Arena.MobData.MobAbilities.*;
 import io.github.pako25.towerWars.Arena.MobType;
 import io.github.pako25.towerWars.Arena.TWMob;
 import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;

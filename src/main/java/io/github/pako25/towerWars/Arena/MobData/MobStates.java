@@ -1,7 +1,7 @@
 package io.github.pako25.towerWars.Arena.MobData;
 
 import io.github.pako25.towerWars.Arena.MobType;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.EntityType;
@@ -50,7 +50,9 @@ public class MobStates {
     }
 
     public void multiplyPowerCreepMultiplyer(float multiplyer) {
-        powerCreepHealthMultiplyer = powerCreepHealthMultiplyer * (1 + multiplyer);
+        // Keep the factor strictly above -1: a value <= -1 would zero out or
+        // invert every monster's health. Non-finite config values are ignored.
+        float safeMultiplier = Float.isFinite(multiplyer) ? Math.max(-0.999f, multiplyer) : 0f;
+        powerCreepHealthMultiplyer = powerCreepHealthMultiplyer * (1 + safeMultiplier);
     }
 }
-

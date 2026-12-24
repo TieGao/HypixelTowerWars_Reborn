@@ -1,8 +1,9 @@
 package io.github.pako25.towerWars.Player.Inventories;
 
+import io.github.pako25.towerWars.config.CustomConfig;
+
 import io.github.pako25.towerWars.GameManagment.PlayerStats;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.TowerWars;
 import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -27,7 +28,7 @@ public class StatsInventory implements InventoryHolder {
 
     public StatsInventory(TWPlayer twPlayer) {
         this.player = twPlayer.getPlayer();
-        this.inventory = TowerWars.getPlugin().getServer().createInventory(this, 45,
+        this.inventory = CustomConfig.getPlugin().getServer().createInventory(this, 45,
                 Lang.c(player, "inv.stats.title"));
         this.uuid = player.getUniqueId();
         loadInventory();

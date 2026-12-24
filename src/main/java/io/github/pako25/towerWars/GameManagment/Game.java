@@ -4,13 +4,12 @@ import io.github.pako25.towerWars.Arena.MobType;
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.CustomConfig;
-import io.github.pako25.towerWars.Main;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
-import io.github.pako25.towerWars.team.PartyManager;
+import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
 import io.github.pako25.towerWars.team.TeamSelectionRules;
@@ -37,6 +36,7 @@ public class Game {
     private final List<Track> trackList = new ArrayList<>();
     private final JavaPlugin plugin;
     private final String arenaName;
+    private final GameManager gameManager;
     /** Solo or team; solo is the legacy one-player-per-track mode. */
     private final TeamMode mode;
     /** Players per track/team: 1 in solo, teams.team_size (validated) in team mode. */
@@ -55,6 +55,8 @@ public class Game {
     private boolean cleanedUp = false;
     /** True when the game is being torn down by plugin disable, not by a normal result. */
     private boolean cancelled = false;
+    /** Why this match ended; set before any track/player teardown runs. */
+    private GameEndReason endReason = GameEndReason.LAST_LANE_STANDING;
     /** True once the match is being finished or torn down; no new spectators are accepted. */
     private boolean matchEnding = false;
     /**
@@ -72,10 +74,6 @@ public class Game {
     private int preparationTicksLeft;
     private int lastPreparationSecond = -1;
 
-    public Game(List<TWPlayer> twPlayers, String arenaName) {
-        this(twPlayers, arenaName, TeamMode.SOLO, 1);
-    }
-
     /**
      * Mode-aware constructor used by {@link GameManager} with the values from
      * the {@link GameQueue} that started this game. When
@@ -84,9 +82,10 @@ public class Game {
      * choose their skill. Tracks and the official match clock start only after
      * preparation ends.
      */
-    public Game(List<TWPlayer> twPlayers, String arenaName, TeamMode mode, int teamSize) {
-        this.plugin = JavaPlugin.getPlugin(Main.class);
+    public Game(List<TWPlayer> twPlayers, String arenaName, TeamMode mode, int teamSize, GameManager gameManager) {
+        this.plugin = CustomConfig.getPlugin();
         this.arenaName = arenaName;
+        this.gameManager = gameManager;
         this.mode = mode == null ? TeamMode.SOLO : mode;
         this.teamSize = TeamRules.teamSize(this.mode, teamSize);
         startGame(twPlayers);
@@ -98,7 +97,7 @@ public class Game {
             if (preparationSeconds > 0 && twPlayers != null && !twPlayers.isEmpty()) {
                 startPreparation(twPlayers, preparationSeconds);
             } else {
-                List<TWPlayer> ordered = PartyManager.getInstance().orderForTeams(twPlayers, this.mode, this.teamSize);
+                List<TWPlayer> ordered = gameManager.getPartyManager().orderForTeams(twPlayers, this.mode, this.teamSize);
                 initialiseTracks(TeamRules.partition(ordered, mode, teamSize));
             }
             gameTicker = (new BukkitRunnable() {
@@ -110,15 +109,40 @@ public class Game {
         } catch (IllegalArgumentException e) {
             plugin.getLogger().severe(e.getMessage());
             plugin.getLogger().info("The game can not proceed!");
+            // Any track that already started in this constructor must be
+            // released before the exception reaches GameManager.
+            abortStart();
             // Rethrow so GameManager can release the queue and tell the players
             // (otherwise the arena would be marked as occupied by a game that
             // never started). Team mode can fail here e.g. on an odd player
             // count that slipped past the queue checks.
             throw e;
+        } catch (RuntimeException e) {
+            // Any other failure while tracks/players are being bound must not
+            // leave half-started lanes behind: abort without recording a loss.
+            plugin.getLogger().severe("Could not start game in '" + arenaName + "': " + e);
+            abortStart();
+            throw e;
         }
     }
 
     private void tickGame() {
+        if (cleanedUp) return;
+        try {
+            tickGameInternal();
+        } catch (RuntimeException ex) {
+            plugin.getLogger().severe("Unhandled exception while ticking game in '" + arenaName + "': " + ex);
+            ex.printStackTrace();
+            try {
+                finishAllTracks(GameEndReason.INTERNAL_ERROR, true);
+            } catch (RuntimeException cleanupFailure) {
+                plugin.getLogger().severe("Failed to close game after internal error: " + cleanupFailure);
+                cleanup();
+            }
+        }
+    }
+
+    private void tickGameInternal() {
         if (preparing) {
             tickPreparation();
             return;
@@ -129,7 +153,7 @@ public class Game {
             gameTimer--;
             incomeTimer--;
         }
-        if (incomeTimer == 0) { //doda income
+        if (incomeTimer <= 0) { //doda income
             incomeTimer = incomeTimeout;
             for (Track track : new ArrayList<>(trackList)) {
                 track.giveIncome();
@@ -154,6 +178,24 @@ public class Game {
         if (tickCounter >= maxTime * 4) {
             staleMate();
         }
+    }
+
+    /**
+     * Releases every lane and player after the match could not be started.
+     * Unranked: no win/loss is written, no result title is shown.
+     */
+    private void abortStart() {
+        endReason = GameEndReason.START_FAILED;
+        cancelled = true;
+        matchEnding = true;
+        for (Track track : new ArrayList<>(trackList)) {
+            try {
+                track.abort();
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Could not abort track in '" + arenaName + "': " + ex);
+            }
+        }
+        cleanup();
     }
 
     /** Loads and validates the parts of an arena config needed before tracks exist. */
@@ -196,8 +238,8 @@ public class Game {
             trackSpawns.add(new Location(arenaWorld, (int) coords.get(0), (int) coords.get(1), (int) coords.get(2)));
         }
 
-        if (trackSpawns.size() > GameManager.getInstance().getAllColors().size()) {
-            throw new IllegalArgumentException("You can't have more than " + GameManager.getInstance().getAllColors().size() + " track spawns!");
+        if (trackSpawns.size() > gameManager.getAllColors().size()) {
+            throw new IllegalArgumentException("You can't have more than " + gameManager.getAllColors().size() + " track spawns!");
         }
         return trackSpawns;
     }
@@ -229,7 +271,7 @@ public class Game {
                     + "' removed " + removed + " stale battle entities.");
         }
 
-        int arenaIndex = GameManager.getInstance().getAllArenas().indexOf(arenaName);
+        int arenaIndex = gameManager.getAllArenas().indexOf(arenaName);
         this.preparationLobby = new GamePreparationLobby(plugin, arenaWorld, arenaName, arenaIndex);
         this.preparationLobby.ensureBuilt();
 
@@ -294,7 +336,7 @@ public class Game {
     }
 
     private Component teamLabel(TWPlayer twPlayer, int lane) {
-        List<NamedTextColor> colors = GameManager.getInstance().getAllColors();
+        List<NamedTextColor> colors = gameManager.getAllColors();
         if (lane < 0 || lane >= colors.size()) return Component.text(String.valueOf(lane));
         NamedTextColor color = colors.get(lane);
         return Component.text(Sidebar.colorName(twPlayer.getPlayer(), color), color);
@@ -320,7 +362,7 @@ public class Game {
 
         List<TWPlayer> affected = new ArrayList<>();
         if (mode == TeamMode.TEAM) {
-            for (UUID memberId : PartyManager.getInstance().getPartyMembers(twPlayer.getPlayer().getUniqueId())) {
+            for (UUID memberId : gameManager.getPartyManager().getPartyMembers(twPlayer.getPlayer().getUniqueId())) {
                 TWPlayer member = findPreparingPlayer(memberId);
                 if (member != null) affected.add(member);
             }
@@ -357,7 +399,7 @@ public class Game {
     }
 
     private boolean anotherGameUsesWorld(World world) {
-        for (Game other : GameManager.getInstance().getGames()) {
+        for (Game other : gameManager.getGames()) {
             if (other == this) continue;
             for (Track track : other.getTrackList()) {
                 if (world.equals(track.getTrackSpawn().getWorld())) return true;
@@ -401,7 +443,7 @@ public class Game {
                     p -> selectedTeams.get(p.getPlayer().getUniqueId()),
                     p -> {
                         List<TWPlayer> partyMembers = new ArrayList<>();
-                        for (UUID uuid : PartyManager.getInstance().getPartyMembers(p.getPlayer().getUniqueId())) {
+                        for (UUID uuid : gameManager.getPartyManager().getPartyMembers(p.getPlayer().getUniqueId())) {
                             for (TWPlayer candidate : participants) {
                                 if (candidate.getPlayer().getUniqueId().equals(uuid)) {
                                     partyMembers.add(candidate);
@@ -461,7 +503,7 @@ public class Game {
                     + teams.size() + " > " + trackSpawns.size() + ")");
         }
 
-        List<NamedTextColor> colors = GameManager.getInstance().getAllColors();
+        List<NamedTextColor> colors = gameManager.getAllColors();
         // The loop index doubles as the lane index: it is the position of this
         // lane's spawn inside the arena's trackSpawns list, which is exactly the
         // order trackBoundsPerLane is written in. Empty lanes simply get no Track.
@@ -498,7 +540,7 @@ public class Game {
         eliminations++;
         // One thunder cue to the whole match; individual win/loss cues are
         // played per player from TWPlayer.gameEnd().
-        if (!cancelled) GameSounds.playToGame(this, SoundCue.LANE_ELIMINATED);
+        if (!cancelled) playSound(SoundCue.LANE_ELIMINATED);
 
         Iterator<Track> iterator = trackList.iterator();
         while (iterator.hasNext()) {
@@ -578,7 +620,7 @@ public class Game {
     }
 
     private void gameEnd() {
-        matchEnding = true;
+        endReason = GameEndReason.LAST_LANE_STANDING;
         try {
             if (!trackList.isEmpty()) {
                 Track last = trackList.getFirst();
@@ -594,6 +636,13 @@ public class Game {
     }
 
     private void staleMate() {
+        finishAllTracks(GameEndReason.TIMEOUT, false);
+    }
+
+    private void finishAllTracks(GameEndReason reason, boolean cancel) {
+        if (cleanedUp) return;
+        endReason = reason;
+        cancelled = cancel;
         matchEnding = true;
         List<Track> snapshot = new ArrayList<>(trackList);
         for (Track track : snapshot) {
@@ -613,6 +662,8 @@ public class Game {
     }
 
     public void cancelGame() {
+        if (cleanedUp) return;
+        endReason = GameEndReason.SERVER_SHUTDOWN;
         cancelled = true;
         if (preparing) {
             for (TWPlayer twPlayer : new ArrayList<>(preparingPlayers)) {
@@ -627,12 +678,29 @@ public class Game {
             cleanup();
             return;
         }
-        staleMate();
+        finishAllTracks(GameEndReason.SERVER_SHUTDOWN, true);
+    }
+
+    /** Admin escape hatch: release a stuck arena without recording a result. */
+    public void endByAdmin() {
+        if (cleanedUp) return;
+        endReason = GameEndReason.ADMIN_ABORT;
+        finishAllTracks(GameEndReason.ADMIN_ABORT, true);
     }
 
     /** True while/after {@link #cancelGame()} tore this game down on plugin disable. */
     public boolean isCancelled() {
         return cancelled;
+    }
+
+    /** Why this match ended (defaults to LAST_LANE_STANDING before teardown). */
+    public GameEndReason getEndReason() {
+        return endReason;
+    }
+
+    /** True when this match's result should be written to win/loss statistics. */
+    public boolean isRankedMatch() {
+        return endReason.countsForStats();
     }
 
     private void cleanup() {
@@ -650,7 +718,7 @@ public class Game {
         } finally {
             // Even if a spectator could not be restored, free the arena so the
             // next match can start.
-            GameManager.getInstance().gameEnd(arenaName);
+            gameManager.gameEnd(arenaName, this);
         }
     }
 
@@ -714,6 +782,18 @@ public class Game {
 
     public List<Track> getTrackList() {
         return trackList;
+    }
+
+    /** The owning manager (also used by tracks for shared lookups). */
+    public GameManager getGameManager() {
+        return gameManager;
+    }
+
+    /** Plays a cue to every player in every lane of this match. */
+    public void playSound(SoundCue cue) {
+        for (Track track : trackList) {
+            track.playSound(cue);
+        }
     }
 
     public Material getTowerPlaceMaterial() {

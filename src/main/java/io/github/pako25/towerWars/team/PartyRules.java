@@ -14,7 +14,7 @@ import java.util.function.Function;
  * party on the same lane.
  *
  * <p>No Bukkit types are touched here, so everything is unit tested. The
- * stateful party bookkeeping lives in {@link PartyManager}.</p>
+ * stateful party bookkeeping lives in {@code PartyManager}.</p>
  */
 public final class PartyRules {
 

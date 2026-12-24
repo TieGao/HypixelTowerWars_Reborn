@@ -1,11 +1,11 @@
 package io.github.pako25.towerWars.Player.Inventories;
 
 import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.Tower.Tower;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.RefundPolicy;
 import net.kyori.adventure.text.Component;
@@ -273,62 +273,78 @@ public class UpgradeTowerInventory implements InventoryHolder {
     }
 
     public void itemClick(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return;
+        // Every click re-validates the tower instance: a second player may
+        // have sold/replaced it while this menu was open.
+        Track track = twPlayer.getTrack();
+        if (!twPlayer.isInGame() || track == null || !track.isTowerActive(tower)) {
+            inventory.close();
+            return;
+        }
         String key = tower.getTowerType().name();
         String type = cfg.getString(key + ".type");
 
         if (item.getType() == Material.REDSTONE) {
             tower.showRange();
-        }
-        if (item.getType() == Material.EMERALD) {
+        } else if (item.getType() == Material.EMERALD) {
             tower.sell();
             inventory.close();
-        }
-        if (type.equals("normal")) {
-            if (item.getType() == Material.valueOf(cfg.getString(key + ".prestiges.1.shop_material"))) {
-                int cost = Tower.getTowerBuyCost(tower.getTowerType(), 4, 1) - Tower.getTowerBuyCost(tower.getTowerType(), 3, 0);
-                boolean success = twPlayer.buyForCoin(cost);
-                if (success) {
-                    tower.prestige(1);
-                    reopen();
-                } else {
-                    notEnoughCoins();
-                }
-            }
-            if (item.getType() == Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"))) {
-                int cost = Tower.getTowerBuyCost(tower.getTowerType(), 4, 2) - Tower.getTowerBuyCost(tower.getTowerType(), 3, 0);
-                boolean success = twPlayer.buyForCoin(cost);
-                if (success) {
-                    tower.prestige(2);
-                    reopen();
-                } else {
-                    notEnoughCoins();
-                }
-            }
-        }
-        if (item.getType() == Material.CRAFTING_TABLE) {
+        } else if (item.getType() == Material.CRAFTING_TABLE) {
             tower.sell();
             inventory.close();
             twPlayer.openPlaceTowerInventory(tower.getLocation());
-        }
-        if (item.getType() == Material.EXPERIENCE_BOTTLE) {
+        } else if (item.getType() == Material.EXPERIENCE_BOTTLE) {
             int maxLevel = 3;
             if (type.equals("support")) maxLevel = 2;
             if (tower.getLevel() < maxLevel) {
                 int cost = Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel() + 1, 0) - Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel(), 0);
                 boolean success = twPlayer.buyForCoin(cost);
                 if (success) {
-                    tower.upgrade();
-                    reopen();
+                    if (tower.upgrade()) {
+                        reopen();
+                    } else {
+                        twPlayer.increaseCoin(cost);
+                        reopen();
+                    }
                 } else {
                     notEnoughCoins();
                 }
             }
+        } else if (type.equals("normal") && tower.getLevel() == 3 && tower.getPrestige() == 0) {
+            // Mutually exclusive prestige branches keyed by configured shop
+            // material: changing one icon can no longer trigger sell/upgrade.
+            Material prestige1 = Material.valueOf(cfg.getString(key + ".prestiges.1.shop_material"));
+            Material prestige2 = Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"));
+            if (item.getType() == prestige1) {
+                tryPrestige(1, prestige1);
+            } else if (item.getType() == prestige2) {
+                tryPrestige(2, prestige2);
+            }
         }
+    }
+
+    private void tryPrestige(int prestige, Material icon) {
+        if (tower.getLevel() != 3 || tower.getPrestige() != 0) return;
+        int cost = Tower.getTowerBuyCost(tower.getTowerType(), 4, prestige) - Tower.getTowerBuyCost(tower.getTowerType(), 3, 0);
+        if (!twPlayer.buyForCoin(cost)) {
+            notEnoughCoins();
+            return;
+        }
+        if (!tower.prestige(prestige)) {
+            // Tower changed between render and click: refund in full.
+            twPlayer.increaseCoin(cost);
+            inventory.close();
+            return;
+        }
+        reopen();
     }
 
     private void reopen() {
         inventory.close();
-        twPlayer.openTowerMenu(location);
+        Track track = twPlayer.getTrack();
+        if (track != null && track.getTowers().get(location) != null) {
+            twPlayer.openTowerMenu(location);
+        }
     }
 
     private void notEnoughCoins() {

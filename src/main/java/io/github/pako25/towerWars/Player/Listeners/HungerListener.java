@@ -12,7 +12,9 @@ public class HungerListener implements Listener {
     public void onFoodLevelChange(FoodLevelChangeEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
 
-        if (!TWPlayer.getTWPlayer(player.getUniqueId()).isInGame()) return;
+        TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
+        if (twPlayer == null) return;
+        if (!ListenerGuards.isInAnySession(twPlayer)) return;
 
         event.setCancelled(true);
         player.setFoodLevel(20);

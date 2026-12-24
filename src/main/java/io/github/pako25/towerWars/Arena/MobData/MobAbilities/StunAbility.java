@@ -25,7 +25,7 @@ public class StunAbility implements DeathAbility {
     @Override
     public boolean onDeath(boolean killed) {
         if (killed) {
-            GameSounds.playToTrack(twMob.getTrack(), SoundCue.MOB_EXPLODE);
+            twMob.getTrack().playSound(SoundCue.MOB_EXPLODE);
             List<Tower> towerSet = getTowersInRange(twMob.getTrack().getTowers());
             towerSet.forEach((Tower tower) -> tower.applyStun(duration));
         }

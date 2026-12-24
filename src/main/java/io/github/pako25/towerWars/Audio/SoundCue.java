@@ -1,7 +1,5 @@
 package io.github.pako25.towerWars.Audio;
 
-import io.github.pako25.towerWars.Tower.TowerType;
-
 import java.util.List;
 
 /**
@@ -90,24 +88,6 @@ public enum SoundCue {
     /** Immutable default layers; empty only for a deliberately muted cue. */
     public List<SoundLayer> defaultLayers() {
         return defaultLayers;
-    }
-
-    /**
-     * Attack cue for a tower type, or {@code null} for towers that do not
-     * attack (Villager is a support tower).
-     */
-    public static SoundCue attackCueFor(TowerType type) {
-        if (type == null) return null;
-        return switch (type) {
-            case ARCHER -> TOWER_ATTACK_ARCHER;
-            case SLIME -> TOWER_ATTACK_SLIME;
-            case MAGMA -> TOWER_ATTACK_MAGMA;
-            case WITCH -> TOWER_ATTACK_WITCH;
-            case ENDERMAN -> TOWER_ATTACK_ENDERMAN;
-            case GUARDIAN -> TOWER_ATTACK_GUARDIAN;
-            case TESLA -> TOWER_ATTACK_TESLA;
-            case VILLAGER -> null;
-        };
     }
 
     private static SoundLayer l(String sound, double volume, double pitch) {

@@ -1,11 +1,12 @@
 package io.github.pako25.towerWars.Player.Listeners;
 
+import io.github.pako25.towerWars.config.CustomConfig;
+
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerSchemas.TeslaTower;
-import io.github.pako25.towerWars.TowerWars;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
@@ -37,7 +38,7 @@ public class DebugStickListener implements Listener {
         ItemStack item = player.getInventory().getItemInMainHand();
 
         if (item.getType() != Material.STICK) return;
-        if (!ItemIdentity.is(item, TowerWars.getPlugin(), ItemIdentity.DEBUG_STICK)) return;
+        if (!ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.DEBUG_STICK)) return;
 
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInGame()) return;

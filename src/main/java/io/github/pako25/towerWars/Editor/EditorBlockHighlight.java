@@ -1,7 +1,8 @@
 package io.github.pako25.towerWars.Editor;
 
+import io.github.pako25.towerWars.config.CustomConfig;
+
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.TowerWars;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -48,11 +49,13 @@ public class EditorBlockHighlight extends BukkitRunnable {
                 }
             }
             if (item.getType() == Material.REPEATER || item.getType() == Material.RAIL) {
-                if (arenaEditor.getTrackSpawns().isEmpty()) return;
+                // `continue`, not `return`: one editor without spawns must not
+                // stop highlighting for every other editor.
+                if (arenaEditor.getTrackSpawns().isEmpty()) continue;
                 Location trackSpawn = arenaEditor.getTrackSpawns().getFirst();
                 spawnHighlightParticles(trackSpawn.getBlock(), player, Particle.FALLING_HONEY);
 
-                if (arenaEditor.getPaths().isEmpty()) return;
+                if (arenaEditor.getPaths().isEmpty()) continue;
                 List<Vector> path = arenaEditor.getPaths().get(arenaEditor.getSelectedPathIndex());
 
                 if (path.size() == 1) {
@@ -84,11 +87,10 @@ public class EditorBlockHighlight extends BukkitRunnable {
 
     public void start() {
         // Schedule task every 4 ticks
-        this.runTaskTimer(TowerWars.getPlugin(), 0L, 8L);
+        this.runTaskTimer(CustomConfig.getPlugin(), 0L, 8L);
     }
 
     public void stop() {
         this.cancel();
     }
 }
-

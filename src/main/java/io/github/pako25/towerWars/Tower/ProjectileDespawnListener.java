@@ -24,6 +24,10 @@ public class ProjectileDespawnListener implements Listener {
         return projectileDespawnListener;
     }
 
+    public static synchronized void resetInstance() {
+        projectileDespawnListener = null;
+    }
+
     @EventHandler
     public void onArrowHit(ProjectileHitEvent event) {
         if (event.getEntity() instanceof Arrow arrow) {

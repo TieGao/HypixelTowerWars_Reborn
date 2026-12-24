@@ -1,13 +1,14 @@
 package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.CustomConfig;
-import io.github.pako25.towerWars.Main;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Settings;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
+import io.github.pako25.towerWars.application.party.PartyManager;
+import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -28,15 +29,38 @@ public class GameManager {
      */
     private final Map<String, GameQueue> queue = new HashMap<>();
     private final JavaPlugin plugin;
+    private SignManager signManager;
+    private PartyManager partyManager;
+    private ProjectileDespawnListener projectileDespawnListener;
 
     private GameManager() {
-        this.plugin = JavaPlugin.getPlugin(Main.class);
+        this.plugin = CustomConfig.getPlugin();
         FileConfiguration config = CustomConfig.getFileConfiguration("config");
         allArenas = config.getStringList("arenas");
         for (String arenaName : allArenas) {
             CustomConfig.setup(arenaName);
         }
         allColors = List.of(NamedTextColor.RED, NamedTextColor.BLUE, NamedTextColor.GREEN, NamedTextColor.YELLOW, NamedTextColor.GOLD, NamedTextColor.AQUA);
+    }
+
+    /** Wired once by the composition root after all instances exist. */
+    public void bindCollaborators(SignManager signManager, PartyManager partyManager,
+                                  ProjectileDespawnListener projectileDespawnListener) {
+        this.signManager = signManager;
+        this.partyManager = partyManager;
+        this.projectileDespawnListener = projectileDespawnListener;
+    }
+
+    public SignManager getSignManager() {
+        return signManager;
+    }
+
+    public PartyManager getPartyManager() {
+        return partyManager;
+    }
+
+    public ProjectileDespawnListener getProjectileDespawnListener() {
+        return projectileDespawnListener;
     }
 
     // ------------------------------------------------------------------
@@ -82,9 +106,11 @@ public class GameManager {
 
     public void joinQueue(TWPlayer twPlayer, String arenaName, TeamMode mode) {
         if (twPlayer == null) return;
-        // Spectators belong to a match that is still running: they must leave
-        // spectator mode before queueing for another game.
-        if (twPlayer.isSpectating()) {
+        // Single gate: every command, sign and party path must start from a
+        // completely idle session. This is the one place that decides whether
+        // a player may enter a queue, so cross-session state stacking
+        // (inGame + inLobby, preparing + queued, editor + queue) is impossible.
+        if (!twPlayer.isIdle()) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.already_in_game"));
             return;
         }
@@ -117,7 +143,7 @@ public class GameManager {
         String key = GameQueue.queueKey(arenaName, mode);
         if (!queue.containsKey(key)) {
             //ustvari novi element v queue (arena + mode, player)
-            queue.put(key, new GameQueue(arenaName, mode, twPlayer));
+            queue.put(key, new GameQueue(arenaName, mode, twPlayer, this));
         } else {
             //doda playera v corresponding queue element
             GameQueue q = queue.get(key);
@@ -127,7 +153,7 @@ public class GameManager {
                 queue.remove(key);
             }
         }
-        SignManager.getInstance().updateSigns();
+        signManager.updateSigns();
     }
 
     public void leaveQueue(TWPlayer twPlayer) {
@@ -162,6 +188,34 @@ public class GameManager {
             }
         }
         if (!removed) twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.not_in_queue"));
+    }
+
+    /**
+     * Atomically queues a whole party. All members are validated before the
+     * first one is touched, so a partial failure can never split a party
+     * between the lobby and the queue.
+     *
+     * @return null on success, otherwise the UUID of the first member that
+     *         cannot join (or a synthetic UUID of the leader when the arena
+     *         itself became unavailable)
+     */
+    public UUID joinQueueBatch(List<TWPlayer> members, String arenaName, TeamMode mode) {
+        if (members == null || members.isEmpty()) return null;
+        for (TWPlayer member : members) {
+            if (member == null) return members.get(0).getPlayer().getUniqueId();
+            if (!member.isIdle()) return member.getPlayer().getUniqueId();
+        }
+        if (!arenaExists(arenaName) || !isArenaFree(arenaName)) {
+            return members.get(0).getPlayer().getUniqueId();
+        }
+        GameQueue existing = getQueueForArena(arenaName);
+        if (existing != null && existing.getMaxPlayers() - existing.getPlayers().size() < members.size()) {
+            return members.get(0).getPlayer().getUniqueId();
+        }
+        for (TWPlayer member : members) {
+            joinQueue(member, arenaName, mode);
+        }
+        return null;
     }
 
     private void leavePreparation(TWPlayer twPlayer) {
@@ -233,15 +287,23 @@ public class GameManager {
         GameQueue q = queue.get(queueKey);
         if (q == null) return;
         try {
-            Game game = new Game(q.getPlayers(), q.getArenaName(), q.getMode(), q.getTeamSize());
+            Game game = new Game(q.getPlayers(), q.getArenaName(), q.getMode(), q.getTeamSize(), this);
             gameMap.put(q.getArenaName(), game);
             q.cancelCountdown(false);
-            SignManager.getInstance().updateSigns();
+            signManager.updateSigns();
         } catch (Exception e) {
             plugin.getLogger().severe("Could not initialise a new game inside " + q.getArenaName() + " for the following reason: ");
-            plugin.getLogger().severe(e.getMessage());
-            q.getPlayers().forEach(twPlayer -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error")));
+            plugin.getLogger().severe(e.toString());
+            e.printStackTrace();
             q.cancelCountdown(false);
+            for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
+                twPlayer.setInLobby(false);
+                twPlayer.clearBossBar();
+                twPlayer.restoreSessionSnapshot();
+                if (twPlayer.getPlayer().isOnline()) {
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
+                }
+            }
             queue.remove(queueKey);
         }
     }
@@ -293,7 +355,18 @@ public class GameManager {
 
     public void gameEnd(String arenaName) {
         gameMap.remove(arenaName);
-        SignManager.getInstance().updateSigns();
+        signManager.updateSigns();
+    }
+
+    /**
+     * Expected-value removal: only clears the arena entry when it still points
+     * at this exact game, so a late cleanup from an aborted match cannot evict
+     * a newer match that already took over the arena.
+     */
+    public void gameEnd(String arenaName, Game expected) {
+        if (gameMap.remove(arenaName, expected)) {
+            signManager.updateSigns();
+        }
     }
 
     public boolean isArenaFree(String arenaName) {
@@ -325,15 +398,24 @@ public class GameManager {
         return gameManager;
     }
 
+    public static synchronized void resetInstance() {
+        gameManager = null;
+    }
+
     public void cancelAllGames() {
+        // Cancel countdowns and release queued players first: a shutdown must
+        // never leave players flagged inLobby after the plugin is disabled.
+        for (GameQueue gameQueue : new ArrayList<>(queue.values())) {
+            gameQueue.cancelAndClear();
+        }
+        queue.clear();
         // Copy: cancelGame() -> gameEnd() removes the arena from gameMap, which
         // would throw ConcurrentModificationException while iterating values().
         for (Game game : new ArrayList<>(gameMap.values())) {
             game.cancelGame();
         }
-        queue.clear();
         gameMap.clear();
-        SignManager.getInstance().updateSigns();
+        signManager.updateSigns();
     }
 
     public List<String> getAllArenas() {

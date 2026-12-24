@@ -6,9 +6,9 @@ import io.github.pako25.towerWars.Arena.TWMob;
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillRules;
 import io.github.pako25.towerWars.Tower.TowerSchemas.*;
@@ -63,6 +63,8 @@ public abstract class Tower {
     protected int kills = 0;
     /** Game tick (1 second = 4 ticks) at which this tower was placed. */
     private int placedTick;
+    /** Terminal sell state: a tower can only be sold/refunded once. */
+    private boolean sold = false;
     /** Temporary OverCharge buff; the original values are restored on expiry/sell/upgrade. */
     private boolean overchargeActive = false;
     private int overchargeOriginalDamage;
@@ -124,35 +126,37 @@ public abstract class Tower {
         }
     }
 
-    public void upgrade() {
-        if (level < maxLevel) {
-            // OverCharge is a temporary buff: restore the pre-buff fields before
-            // spawn()/applyStats() computes the next level's base stats.
-            clearOvercharge(true);
-            level++;
-            entities.forEach(Entity::remove);
-            entities.clear();
-            spawn();
-            setSlownessIndicatorHeight();
-            isUpgradableTextShown = false;
-            upgradableText.setCustomNameVisible(false);
-            GameSounds.playToTrack(track, SoundCue.TOWER_UPGRADE);
-        }
+    /** @return true when this tower actually upgraded. */
+    public boolean upgrade() {
+        if (sold || level >= maxLevel) return false;
+        // OverCharge is a temporary buff: restore the pre-buff fields before
+        // spawn()/applyStats() computes the next level's base stats.
+        clearOvercharge(true);
+        level++;
+        entities.forEach(Entity::remove);
+        entities.clear();
+        spawn();
+        setSlownessIndicatorHeight();
+        isUpgradableTextShown = false;
+        if (upgradableText != null) upgradableText.setCustomNameVisible(false);
+        track.playSound(SoundCue.TOWER_UPGRADE);
+        return true;
     }
 
-    public void prestige(int PrestigeType) {
-        if (level == maxLevel) {
-            clearOvercharge(true);
-            level = 4;
-            prestige = PrestigeType;
-            entities.forEach(Entity::remove);
-            entities.clear();
-            spawn();
-            setSlownessIndicatorHeight();
-            isUpgradableTextShown = false;
-            upgradableText.setCustomNameVisible(false);
-            GameSounds.playToTrack(track, SoundCue.TOWER_SPECIALIZE);
-        }
+    /** @return true when this tower actually entered the requested prestige. */
+    public boolean prestige(int PrestigeType) {
+        if (sold || level != maxLevel || prestige != 0) return false;
+        clearOvercharge(true);
+        level = 4;
+        prestige = PrestigeType;
+        entities.forEach(Entity::remove);
+        entities.clear();
+        spawn();
+        setSlownessIndicatorHeight();
+        isUpgradableTextShown = false;
+        if (upgradableText != null) upgradableText.setCustomNameVisible(false);
+        track.playSound(SoundCue.TOWER_SPECIALIZE);
+        return true;
     }
 
     public static int getTowerBuyCost(TowerType towerType, int level, int prestige) {
@@ -244,7 +248,9 @@ public abstract class Tower {
         cooldown = reload / reloadBoost;
         // One hook covers every tower subclass that fires: all of them end an
         // attack with resetCooldown(). GameSounds applies the per-tick cap.
-        GameSounds.playTowerAttack(track, towerType);
+        GameSounds.playTowerAttack(
+                track.getGame() == null ? 0L : track.getGame().getTickCounter(),
+                track.getOnlinePlayers(), TowerSoundCue.attackCueFor(towerType));
     }
 
     private void showSlownessIndicator() {
@@ -297,10 +303,12 @@ public abstract class Tower {
     }
 
     public void sell() {
+        if (sold) return;
+        sold = true;
         try {
             clearOvercharge(false);
             isUpgradableTextShown = false;
-            upgradableText.remove();
+            if (upgradableText != null) upgradableText.remove();
             hideSlownessIndicator();
             // Subclass cleanup hooks may need to inspect the spawned entities
             // (EndermanTower unregisters their teleport UUIDs). Run the hook
@@ -368,7 +376,7 @@ public abstract class Tower {
     }
 
     public void showRange() {
-        GameSounds.playToTrack(track, SoundCue.TOWER_RANGE);
+        track.playSound(SoundCue.TOWER_RANGE);
         int count = 100;
 
         double angleIncrement = (2 * Math.PI) / count;
@@ -409,11 +417,16 @@ public abstract class Tower {
      */
     public void upgradeFromDistance(TWPlayer actor) {
         if (actor == null) actor = track.getTwPlayer();
+        if (!track.isTowerActive(this) || sold) return;
         if (level < maxLevel) {
             int cost = Tower.getTowerBuyCost(towerType, level + 1, 0) - Tower.getTowerBuyCost(towerType, level, 0);
             boolean success = actor.buyForCoin(cost);
             if (success) {
-                upgrade();
+                if (!upgrade()) {
+                    // Conditions changed between the menu render and the click:
+                    // never keep gold for an upgrade that did not happen.
+                    actor.increaseCoin(cost);
+                }
             }
         } else {
             if (maxLevel == 3) {
@@ -515,6 +528,11 @@ public abstract class Tower {
         return cost;
     }
 
+    /** True once this tower has been sold/torn down; all further actions are no-ops. */
+    public boolean isSold() {
+        return sold;
+    }
+
     /** Game tick at which this tower was placed (used for the full-price sell window). */
     public int getPlacedTick() {
         return placedTick;
@@ -606,7 +624,7 @@ public abstract class Tower {
         if (immuneToDebuffs) return;
         stunTimer = Math.max(stunTimer, duration);
         // AoE stuns touch many towers at once; cap this to one cue per ~50 ms.
-        GameSounds.playThrottledToTrack(track, SoundCue.TOWER_STUNNED, 1);
+        GameSounds.playThrottled(track.getOnlinePlayers(), SoundCue.TOWER_STUNNED, 1);
     }
 
     public void applyBlindness(int duration, float amplifier) {

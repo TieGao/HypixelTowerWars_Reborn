@@ -27,12 +27,27 @@ repositories {
     }
 }
 
+configurations {
+    pluginTestRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     paperweight.paperDevBundle("1.21.4-R0.1-SNAPSHOT")
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testImplementation("org.junit.platform:junit-platform-launcher:1.11.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.yaml:snakeyaml:2.2")
+
+    // Deliberately small, paperweight-free runtime used by the pluginTest JavaExec
+    // task. It only needs the project outputs plus JUnit and SnakeYAML.
+    pluginTestRuntime("org.junit.jupiter:junit-jupiter:5.11.3")
+    pluginTestRuntime("org.junit.platform:junit-platform-launcher:1.11.3")
+    pluginTestRuntime("org.yaml:snakeyaml:2.2")
 }
 
 tasks {
@@ -84,16 +99,12 @@ processResources {
 }
 
 /*
- * Unit tests are run OUTSIDE gradle's `test` task.
- *
- * paperweight rewrites the test runtime classpath into the mojang namespace, and
- * gradle's test worker then fails to load the test class at all
- * (ClassNotFoundException for the class it just compiled). Running the same
- * classes with a plain `java` + junit-platform-launcher classpath works, so
- * 09_服务器重建与运行/scripts/run-plugin-tests.ps1 does exactly that.
- *
- * The `test` task is still configured so `gradle test` compiles the tests
- * (compileTestJava) even though its execution step is expected to fail.
+ * The Gradle Test worker cannot execute these tests from a non-ASCII checkout
+ * on Windows: its worker classpath is passed through an @argfile written with
+ * the platform charset, so paths such as ...\08_TowerWarsReborn复刻\... are
+ * mangled. `pluginTest` below is the canonical, path-safe runner; the original
+ * `test` task stays configured for ASCII checkouts (e.g. CI) but is disabled
+ * automatically when the project path contains non-ASCII characters.
  */
 tasks.named('test') {
     useJUnitPlatform()
@@ -101,4 +112,39 @@ tasks.named('test') {
         events "passed", "skipped", "failed"
         exceptionFormat "full"
     }
+
+    // Gradle's Test worker writes its worker classpath into an @argfile using the
+    // platform charset. On Windows a checkout below a non-ASCII directory (this
+    // workspace is G:\HypixelTowerWars_Archive\...\复刻) therefore cannot load
+    // the compiled test classes. Keep the task configured, but only execute it
+    // when the project path is ASCII (e.g. CI). pluginTest is the canonical
+    // runner and `check` depends on it.
+    enabled = projectDir.absolutePath ==~ /[\x00-\x7F]+/
+}
+
+// Explicit non-Test-worker test entry point. JavaExec starts a normal JVM with
+// a plain -classpath argument, so it works from non-ASCII paths without needing
+// a subst drive. The launcher scans build/classes/java/test for *Test classes
+// and drives the JUnit Platform Launcher API directly.
+tasks.register('pluginTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs all JUnit tests through a plain JVM (works from non-ASCII paths).'
+    dependsOn tasks.named('testClasses')
+
+    classpath = files(
+        sourceSets.test.output,
+        sourceSets.main.output,
+        layout.buildDirectory.dir('resources/main')
+    ) + configurations.pluginTestRuntime
+
+    mainClass = 'io.github.pako25.towerWars.testkit.PluginTestLauncher'
+    args layout.buildDirectory.dir('classes/java/test').get().asFile.absolutePath
+
+    systemProperty 'towerwars.resourcesDir', file('src/main/resources').absolutePath
+    systemProperty 'file.encoding', 'UTF-8'
+    systemProperty 'stdout.encoding', 'UTF-8'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('pluginTest')
 }

@@ -16,10 +16,15 @@ import java.util.Locale;
  */
 public final class MapEventCommand {
 
-    private MapEventCommand() {
+    private final GameManager gameManager;
+    private final MapEventManager mapEventManager;
+
+    public MapEventCommand(GameManager gameManager, MapEventManager mapEventManager) {
+        this.gameManager = gameManager;
+        this.mapEventManager = mapEventManager;
     }
 
-    public static void run(CommandSender sender, String[] args) {
+    public void run(CommandSender sender, String[] args) {
         if (!sender.hasPermission("towerwars.config")) {
             sender.sendMessage(Lang.c(sender, "common.no_permission"));
             return;
@@ -34,11 +39,11 @@ public final class MapEventCommand {
             sender.sendMessage(Lang.c(sender, "events.unknown_type", type));
             return;
         }
-        if (!GameManager.getInstance().arenaExists(arena)) {
+        if (!gameManager.arenaExists(arena)) {
             sender.sendMessage(Lang.c(sender, "events.no_game", arena));
             return;
         }
-        String error = MapEventManager.getInstance().trigger(arena);
+        String error = mapEventManager.trigger(arena);
         if (error == null) {
             sender.sendMessage(Lang.c(sender, "events.triggered", type, arena));
         } else if (error.equals("pending")) {
@@ -50,11 +55,11 @@ public final class MapEventCommand {
         }
     }
 
-    public static List<String> tabComplete(CommandSender sender, String[] args) {
+    public List<String> tabComplete(CommandSender sender, String[] args) {
         if (!sender.hasPermission("towerwars.config")) return List.of();
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return GameManager.getInstance().getAllArenas().stream()
+            return gameManager.getAllArenas().stream()
                     .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
         }
         if (args.length == 2) {

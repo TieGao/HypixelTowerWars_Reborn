@@ -1,9 +1,8 @@
 package io.github.pako25.towerWars.GameManagment;
 
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.TowerWars;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -25,47 +24,79 @@ import java.util.List;
 
 public class SignManager implements Listener {
 
-    private static SignManager signManager;
     private final List<Location> managedSigns = new ArrayList<>();
+    private final GameManager gameManager;
 
-    public static SignManager getInstance() {
-        if (signManager == null) signManager = new SignManager();
-        return signManager;
+    public SignManager(GameManager gameManager) {
+        this.gameManager = gameManager;
     }
 
-    private SignManager() {
+    /**
+     * Loads managed signs from disk and refreshes their status lines.
+     *
+     * <p>Called explicitly from the plugin bootstrap after arena worlds are
+     * loaded. A bad entry or missing world is logged and skipped; it must
+     * never stop the server.</p>
+     */
+    public void start() {
         FileConfiguration cfg = CustomConfig.getFileConfiguration("managedSigns");
-
+        managedSigns.clear();
         try {
             List<Location> signLocations = new ArrayList<>();
             List<?> locationsRaw = cfg.getList("locations");
-            if (locationsRaw == null) return;
+            if (locationsRaw == null) {
+                updateSigns();
+                return;
+            }
 
             for (Object locationRaw : locationsRaw) {
-                if (!(locationRaw instanceof List<?> locationData) || locationData.size() != 4) {
-                    throw new IllegalArgumentException("Invalid entries in managedSigns.yml");
+                try {
+                    if (!(locationRaw instanceof List<?> locationData) || locationData.size() != 4) {
+                        CustomConfig.getPlugin().getLogger().warning(
+                                "Skipping invalid managedSigns.yml entry: " + locationRaw);
+                        continue;
+                    }
+                    String worldName = String.valueOf(locationData.get(0));
+                    World world = CustomConfig.getPlugin().getServer().getWorld(worldName);
+                    if (world == null) {
+                        CustomConfig.getPlugin().getLogger().warning(
+                                "Skipping managed sign in unloaded world '" + worldName + "'");
+                        continue;
+                    }
+                    signLocations.add(new Location(world, toInt(locationData.get(1)),
+                            toInt(locationData.get(2)), toInt(locationData.get(3))));
+                } catch (RuntimeException ex) {
+                    CustomConfig.getPlugin().getLogger().warning(
+                            "Skipping bad managedSigns.yml entry " + locationRaw + ": " + ex.getMessage());
                 }
-                World world = TowerWars.getPlugin().getServer().getWorld((String) locationData.get(0));
-                signLocations.add(new Location(world, (int) locationData.get(1), (int) locationData.get(2), (int) locationData.get(3)));
             }
             for (Location location : signLocations) {
-                if (location.getBlock().getState() instanceof Sign) {
-                    managedSigns.add(location);
-                } else {
-                    TowerWars.getPlugin().getLogger().warning("A sign seems to have been removed at: " + location);
+                try {
+                    if (location.getBlock().getState() instanceof Sign) {
+                        managedSigns.add(location);
+                    } else {
+                        CustomConfig.getPlugin().getLogger().warning("A sign seems to have been removed at: " + location);
+                    }
+                } catch (RuntimeException ex) {
+                    CustomConfig.getPlugin().getLogger().warning("Could not read managed sign at " + location + ": " + ex);
                 }
             }
-        } catch (Exception e) {
-            TowerWars.getPlugin().getLogger().severe("An critical error occurred in SignManager when parsing data. Please fix or delete managedSigns.yml");
-            TowerWars.getPlugin().getServer().shutdown();
+        } catch (RuntimeException e) {
+            CustomConfig.getPlugin().getLogger().severe(
+                    "Could not parse managedSigns.yml; sign features are disabled until it is fixed: " + e);
         }
         updateSigns();
         saveManagedSigns();
     }
 
+    private static int toInt(Object value) {
+        return value instanceof Number number ? number.intValue() : Integer.parseInt(String.valueOf(value));
+    }
+
     public void saveManagedSigns() {
         List<List<Object>> saveList = new ArrayList<>();
         for (Location location : managedSigns) {
+            if (location.getWorld() == null) continue;
             saveList.add(List.of(location.getWorld().getName(), location.getBlockX(), location.getBlockY(), location.getBlockZ()));
         }
         CustomConfig config = CustomConfig.getCustomConfig("managedSigns");
@@ -92,15 +123,15 @@ public class SignManager implements Listener {
         if (!(location.getBlock().getState() instanceof Sign sign)) return false;
         if (!sign.isPlaced()) return false;
         String arenaName = PlainTextComponentSerializer.plainText().serialize(sign.getSide(Side.FRONT).line(2));
-        if (!GameManager.getInstance().arenaExists(arenaName)) return false;
+        if (!gameManager.arenaExists(arenaName)) return false;
 
-        if (!GameManager.getInstance().isArenaEnabled(arenaName)) {
+        if (!gameManager.isArenaEnabled(arenaName)) {
             sign.getSide(Side.FRONT).line(3, Lang.c(Lang.defaultLocale(), "misc.sign.status_disabled"));
             sign.update(true);
             return true;
         }
 
-        if (!GameManager.getInstance().isArenaFree(arenaName)) {
+        if (!gameManager.isArenaFree(arenaName)) {
             sign.getSide(Side.FRONT).line(3, Lang.c(Lang.defaultLocale(), "misc.sign.status_full"));
             sign.update(true);
             return true;
@@ -110,8 +141,8 @@ public class SignManager implements Listener {
         if (spawnsRaw == null) return false;
         // Shows the waiting queue's capacity (12 for a team queue) or the solo
         // lane count when nobody is queued yet.
-        int maxPlayers = GameManager.getInstance().getMaxPlayersForArena(arenaName);
-        int queuedPeople = GameManager.getInstance().getPeopleQueuedForArena(arenaName);
+        int maxPlayers = gameManager.getMaxPlayersForArena(arenaName);
+        int queuedPeople = gameManager.getPeopleQueuedForArena(arenaName);
         sign.getSide(Side.FRONT).line(3, Component.text(queuedPeople + " / " + maxPlayers));
         sign.update(true);
         return true;
@@ -131,7 +162,7 @@ public class SignManager implements Listener {
         if (!e.getPlayer().hasPermission("towerwars.placesign")) return;
 
         String arenaName = PlainTextComponentSerializer.plainText().serialize(e.line(1));
-        if (!GameManager.getInstance().arenaExists(arenaName)) {
+        if (!gameManager.arenaExists(arenaName)) {
             e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.arena_missing", arenaName));
             return;
         }
@@ -141,7 +172,7 @@ public class SignManager implements Listener {
         e.line(2, Component.text(arenaName, NamedTextColor.WHITE));
         managedSigns.add(e.getBlock().getLocation());
         saveManagedSigns();
-        Bukkit.getScheduler().runTaskLater(TowerWars.getPlugin(), () -> updateSign(e.getBlock().getLocation()), 1L);
+        Bukkit.getScheduler().runTaskLater(CustomConfig.getPlugin(), () -> updateSign(e.getBlock().getLocation()), 1L);
     }
 
     @EventHandler
@@ -173,12 +204,12 @@ public class SignManager implements Listener {
 
         TWPlayer twPlayer = TWPlayer.getTWPlayer(e.getPlayer().getUniqueId());
         String arenaName = PlainTextComponentSerializer.plainText().serialize(sign.getSide(Side.FRONT).line(2));
-        if (!GameManager.getInstance().isArenaFree(arenaName)) {
+        if (!gameManager.isArenaFree(arenaName)) {
             e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.arena_full"));
             return;
         }
-        if (GameManager.getInstance().isArenaEnabled(arenaName)) {
-            GameManager.getInstance().joinQueue(twPlayer, arenaName);
+        if (gameManager.isArenaEnabled(arenaName)) {
+            gameManager.joinQueue(twPlayer, arenaName);
         } else {
             e.getPlayer().sendMessage(Lang.c(e.getPlayer(), "misc.sign.arena_disabled"));
         }

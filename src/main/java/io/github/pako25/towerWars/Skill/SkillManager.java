@@ -5,12 +5,12 @@ import io.github.pako25.towerWars.Arena.TWMob;
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerType;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
@@ -69,7 +69,7 @@ import java.util.UUID;
  */
 public final class SkillManager implements Listener {
 
-    private static final SkillManager INSTANCE = new SkillManager();
+    private static SkillManager INSTANCE;
 
     private static final String DATA_FILE_NAME = "skills-data.yml";
     private static final long CAST_DEDUPE_MILLIS = 100L;
@@ -96,7 +96,13 @@ public final class SkillManager implements Listener {
     }
 
     public static SkillManager getInstance() {
+        if (INSTANCE == null) INSTANCE = new SkillManager();
         return INSTANCE;
+    }
+
+    /** Clears the singleton on plugin disable so a re-enable gets a fresh instance. */
+    public static synchronized void resetInstance() {
+        INSTANCE = null;
     }
 
     // ------------------------------------------------------------------
@@ -678,7 +684,7 @@ public final class SkillManager implements Listener {
         }
 
         renderExplosion(center);
-        GameSounds.playToTrack(track, SoundCue.SKILL_FIREBALL_IMPACT);
+        track.playSound(SoundCue.SKILL_FIREBALL_IMPACT);
         Player caster = Bukkit.getPlayer(data.casterId);
         if (caster != null && caster.isOnline()) {
             if (hits > 0) {
@@ -724,7 +730,7 @@ public final class SkillManager implements Listener {
             return false;
         }
         player.sendMessage(Lang.c(player, "skill.freeze.cast", count, seconds));
-        GameSounds.playToTrack(track, SoundCue.SKILL_FREEZE);
+        track.playSound(SoundCue.SKILL_FREEZE);
         return true;
     }
 
@@ -763,7 +769,7 @@ public final class SkillManager implements Listener {
             return false;
         }
         player.sendMessage(Lang.c(player, "skill.nuke.cast", affected));
-        GameSounds.playToTrack(track, SoundCue.SKILL_NUKE);
+        track.playSound(SoundCue.SKILL_NUKE);
         return true;
     }
 
@@ -795,7 +801,7 @@ public final class SkillManager implements Listener {
         portals.add(portal);
         spawnPortalVisuals(portal);
         renderPortal(portal);
-        GameSounds.playToTrack(track, SoundCue.SKILL_PORTAL_OPEN);
+        track.playSound(SoundCue.SKILL_PORTAL_OPEN);
         player.sendMessage(Lang.c(player, "skill.cosmic_anomaly.portal_created", durationSeconds));
         return true;
     }
@@ -877,7 +883,7 @@ public final class SkillManager implements Listener {
             renderSwallow(portal, location);
         }
         if (swallowedNow > 0) {
-            GameSounds.playToTrack(portal.track, SoundCue.SKILL_PORTAL_SWALLOW);
+            portal.track.playSound(SoundCue.SKILL_PORTAL_SWALLOW);
         }
     }
 
@@ -1007,7 +1013,7 @@ public final class SkillManager implements Listener {
             player.sendMessage(Lang.c(player, "skill.overcharge.applied",
                     DisplayNames.tower(player, target.getTowerType(), target.getTowerType().name()),
                     formatMultiplier(multiplier), durationSeconds));
-            GameSounds.playToTrack(track, SoundCue.SKILL_OVERCHARGE);
+            track.playSound(SoundCue.SKILL_OVERCHARGE);
             renderOvercharge(target);
         } else {
             player.sendMessage(Lang.c(player, "skill.overcharge.refreshed",

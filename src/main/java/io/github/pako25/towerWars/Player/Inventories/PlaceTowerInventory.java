@@ -1,9 +1,9 @@
 package io.github.pako25.towerWars.Player.Inventories;
 
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.TowerType;
-import io.github.pako25.towerWars.lang.DisplayNames;
+import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
@@ -28,7 +28,6 @@ public class PlaceTowerInventory implements InventoryHolder {
 
     private final Inventory inventory;
     private final TWPlayer twPlayer;
-    private final FileConfiguration cfg;
     private final JavaPlugin plugin;
 
     public PlaceTowerInventory(JavaPlugin plugin, TWPlayer twPlayer) {
@@ -36,10 +35,13 @@ public class PlaceTowerInventory implements InventoryHolder {
         this.plugin = plugin;
         this.inventory = plugin.getServer().createInventory(this, 54,
                 Lang.c(twPlayer.getPlayer(), "inv.place.title"));
-        cfg = CustomConfig.getFileConfiguration("towerConfig");
     }
 
     public void loadInventory() {
+        // Read the live config object on every open: CustomConfig.setup()
+        // replaces its FileConfiguration instance on reload, so caching this in
+        // the inventory would keep showing stale prices after /config reload.
+        FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
         int i = 0;
         for (String key : cfg.getKeys(false)) {
             String type = cfg.getString(key + ".type");
@@ -53,19 +55,19 @@ public class PlaceTowerInventory implements InventoryHolder {
                 boolean prestige2Unlocked = cfg.getInt(key + ".prestiges.2.cost") < (income * 5);
 
                 ItemStack level1Item = new ItemStack(level1Unlocked ? levelsMaterial : Material.BARRIER, 1);
-                applyLevelsMeta(level1Item, key, 1);
+                applyLevelsMeta(level1Item, cfg, key, 1);
                 ItemStack level2Item = new ItemStack(level2Unlocked ? levelsMaterial : Material.BARRIER, 2);
-                applyLevelsMeta(level2Item, key, 2);
+                applyLevelsMeta(level2Item, cfg, key, 2);
                 ItemStack level3Item = new ItemStack(level3Unlocked ? levelsMaterial : Material.BARRIER, 3);
-                applyLevelsMeta(level3Item, key, 3);
+                applyLevelsMeta(level3Item, cfg, key, 3);
 
                 Material prestige1Material = Material.valueOf(cfg.getString(key + ".prestiges.1.shop_material"));
                 ItemStack prestige1Item = new ItemStack(prestige1Unlocked ? prestige1Material : Material.BARRIER, 1);
-                applyPrestigeLore(prestige1Item, key, 1);
+                applyPrestigeLore(prestige1Item, cfg, key, 1);
 
                 Material prestige2Material = Material.valueOf(cfg.getString(key + ".prestiges.2.shop_material"));
                 ItemStack prestige2Item = new ItemStack(prestige2Unlocked ? prestige2Material : Material.BARRIER, 1);
-                applyPrestigeLore(prestige2Item, key, 2);
+                applyPrestigeLore(prestige2Item, cfg, key, 2);
 
                 inventory.setItem(i, level1Item);
                 inventory.setItem(i + 9, level2Item);
@@ -80,9 +82,9 @@ public class PlaceTowerInventory implements InventoryHolder {
 
                 Material levelsMaterial = Material.valueOf(cfg.getString(key + ".shop_material"));
                 ItemStack level1Item = new ItemStack(level1Unlocked ? levelsMaterial : Material.BARRIER, 1);
-                applyLevelsMeta(level1Item, key, 1);
+                applyLevelsMeta(level1Item, cfg, key, 1);
                 ItemStack level2Item = new ItemStack(level2Unlocked ? levelsMaterial : Material.BARRIER, 2);
-                applyLevelsMeta(level2Item, key, 2);
+                applyLevelsMeta(level2Item, cfg, key, 2);
 
                 inventory.setItem(i, level1Item);
                 inventory.setItem(i + 9, level2Item);
@@ -91,7 +93,7 @@ public class PlaceTowerInventory implements InventoryHolder {
         }
     }
 
-    private void applyLevelsMeta(ItemStack item, String key, int level) {
+    private void applyLevelsMeta(ItemStack item, FileConfiguration cfg, String key, int level) {
         Player player = twPlayer.getPlayer();
         String levelRoman = "I";
         if (level == 2) levelRoman = "II";
@@ -121,7 +123,7 @@ public class PlaceTowerInventory implements InventoryHolder {
         item.setItemMeta(meta);
     }
 
-    private void applyPrestigeLore(ItemStack item, String key, int prestige) {
+    private void applyPrestigeLore(ItemStack item, FileConfiguration cfg, String key, int prestige) {
         Player player = twPlayer.getPlayer();
         ItemMeta meta = item.getItemMeta();
         TowerType towerType = TowerType.valueOf(key);

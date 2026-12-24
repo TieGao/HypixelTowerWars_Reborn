@@ -1,10 +1,11 @@
 package io.github.pako25.towerWars.Player.Listeners;
 
+import io.github.pako25.towerWars.config.CustomConfig;
+
 import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerType;
-import io.github.pako25.towerWars.TowerWars;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
@@ -35,23 +36,28 @@ public class PlaceTowerListener implements Listener {
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
             return;
         }
+        if (event.getHand() != null && event.getHand() != EquipmentSlot.HAND) return;
 
         Player player = event.getPlayer();
         ItemStack item = player.getInventory().getItemInMainHand();
 
         // Tower shortcut items (created by right-clicking a tower in the place-tower menu)
-        // place their tower directly. This branch must come before the armor stand check.
-        if (ItemIdentity.is(item, TowerWars.getPlugin(), ItemIdentity.TOWER_SHORTCUT)) {
-            if (event.getHand() != null && event.getHand() != EquipmentSlot.HAND) return;
+        // place their tower directly. Both branches below are identity-first: the event is
+        // only cancelled after the PDC proves this is a plugin item.
+        if (ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.TOWER_SHORTCUT)) {
             event.setCancelled(true);
             handleTowerShortcut(player, item);
             return;
         }
 
-        if (item.getType() != Material.ARMOR_STAND) return;
+        // Read the PDC identity before touching the event: only the plugin-made
+        // place-tower item may be intercepted. A plain armor stand (or any
+        // other item) must keep its vanilla behaviour.
+        if (!ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.PLACE_TOWER)) return;
         event.setCancelled(true);
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (!twPlayer.isInGame()) return;
+        if (twPlayer == null || !ListenerGuards.isInGame(twPlayer)) return;
+        if (twPlayer.getTrack() == null || twPlayer.getGame() == null) return;
 
         RayTraceResult result = player.getWorld().rayTraceEntities(player.getEyeLocation(), player.getEyeLocation().getDirection(), 30, entity -> !entity.equals(player));
         if (result != null) {
@@ -85,12 +91,12 @@ public class PlaceTowerListener implements Listener {
      */
     private void handleTowerShortcut(Player player, ItemStack item) {
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (twPlayer == null || !twPlayer.isInGame()) return;
+        if (twPlayer == null || !ListenerGuards.isInGame(twPlayer)) return;
         if (twPlayer.getTrack() == null || twPlayer.getGame() == null) return;
 
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return;
-        String storedType = meta.getPersistentDataContainer().get(new NamespacedKey(TowerWars.getPlugin(), "TowerType"), PersistentDataType.STRING);
+        String storedType = meta.getPersistentDataContainer().get(new NamespacedKey(CustomConfig.getPlugin(), "TowerType"), PersistentDataType.STRING);
         if (storedType == null || storedType.isEmpty()) return;
         TowerType towerType;
         try {
@@ -98,8 +104,8 @@ public class PlaceTowerListener implements Listener {
         } catch (IllegalArgumentException e) {
             return;
         }
-        Integer storedLevel = meta.getPersistentDataContainer().get(new NamespacedKey(TowerWars.getPlugin(), "Level"), PersistentDataType.INTEGER);
-        Integer storedPrestige = meta.getPersistentDataContainer().get(new NamespacedKey(TowerWars.getPlugin(), "Prestige"), PersistentDataType.INTEGER);
+        Integer storedLevel = meta.getPersistentDataContainer().get(new NamespacedKey(CustomConfig.getPlugin(), "Level"), PersistentDataType.INTEGER);
+        Integer storedPrestige = meta.getPersistentDataContainer().get(new NamespacedKey(CustomConfig.getPlugin(), "Prestige"), PersistentDataType.INTEGER);
         int level = storedLevel != null ? storedLevel : 1;
         int prestige = storedPrestige != null ? storedPrestige : 0;
         Component towerName = meta.displayName();

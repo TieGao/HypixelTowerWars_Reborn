@@ -1,7 +1,8 @@
-package io.github.pako25.towerWars.lang;
+package io.github.pako25.towerWars.Player;
 
 import io.github.pako25.towerWars.Arena.MobType;
 import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.lang.Lang;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;

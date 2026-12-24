@@ -2,7 +2,7 @@ package io.github.pako25.towerWars.Tower.TowerSchemas;
 
 import io.github.pako25.towerWars.Arena.TWMob;
 import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.Listeners.EndermanTeleportListener;
 import io.github.pako25.towerWars.Tower.ParticleTrail;
 import io.github.pako25.towerWars.Tower.Tower;

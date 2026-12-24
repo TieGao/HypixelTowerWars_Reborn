@@ -1,8 +1,9 @@
 package io.github.pako25.towerWars.Arena.MobData;
 
 import io.github.pako25.towerWars.Arena.MobType;
-import io.github.pako25.towerWars.CustomConfig;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.util.MobEvolutionMath;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -57,16 +58,29 @@ public class MobState {
         // Tunable effect numbers come from effects.yml (see that file for the
         // documentation of every key). Defaults equal the old hardcoded values.
         FileConfiguration effects = effectsConfig();
-        this.maxSummonCountForBonus = effectsInt(effects, "summoning_bonus.max_summons_for_bonus", 300);
-        this.deathRiderMaxSummons = effectsInt(effects, "death_rider.max_summons_for_bonus", 300);
-        this.deathRiderHealthPercentPerSummon = effectsDouble(effects, "death_rider.health_percent_per_summon", 0.03);
-        this.deathRiderSpeedPerSummon = effectsDouble(effects, "death_rider.speed_per_summon", 0.1);
-        this.costMultiplier = effectsDouble(effects, "mob_evolution.cost_multiplier", 1.7);
-        this.incomeMultiplier = effectsDouble(effects, "mob_evolution.income_multiplier", 1.5);
-        this.incomeEvolutionBase = effectsInt(effects, "mob_evolution.income_evolution_base", 16);
-        this.maxEvolution = effectsInt(effects, "mob_evolution.max_evolution", 5);
-        this.unlockCostFraction = effectsDouble(effects, "mob_evolution.unlock_cost_fraction", 0.2);
-        this.ghastEvolutionIncome = effectsInt(effects, "mob_evolution.ghast_evolution_income", 400000);
+        // Defensive runtime clamps: the config may have been hand-edited (or
+        // written by an older build), so a bad value must degrade gracefully
+        // instead of dividing by zero / spinning forever.
+        this.maxSummonCountForBonus = Math.max(1,
+                effectsInt(effects, "summoning_bonus.max_summons_for_bonus", 300));
+        this.deathRiderMaxSummons = Math.max(1,
+                effectsInt(effects, "death_rider.max_summons_for_bonus", 300));
+        this.deathRiderHealthPercentPerSummon = finiteOr(
+                effectsDouble(effects, "death_rider.health_percent_per_summon", 0.03), 0.03);
+        this.deathRiderSpeedPerSummon = finiteOr(
+                effectsDouble(effects, "death_rider.speed_per_summon", 0.1), 0.1);
+        this.costMultiplier = finiteOr(
+                effectsDouble(effects, "mob_evolution.cost_multiplier", 1.7), 1.7);
+        this.incomeMultiplier = finiteOr(
+                effectsDouble(effects, "mob_evolution.income_multiplier", 1.5), 1.5);
+        this.incomeEvolutionBase = Math.max(1,
+                effectsInt(effects, "mob_evolution.income_evolution_base", 16));
+        this.maxEvolution = Math.max(0,
+                effectsInt(effects, "mob_evolution.max_evolution", 5));
+        this.unlockCostFraction = finiteOr(
+                effectsDouble(effects, "mob_evolution.unlock_cost_fraction", 0.2), 0.2);
+        this.ghastEvolutionIncome = Math.max(0,
+                effectsInt(effects, "mob_evolution.ghast_evolution_income", 400000));
 
         if (!isAdvanced) {
             advancedForm = MobType.valueOf(cfg.getString(mobType.name() + ".evolution"));
@@ -94,6 +108,10 @@ public class MobState {
 
     private static int effectsInt(FileConfiguration effects, String key, int def) {
         return effects == null ? def : effects.getInt(key, def);
+    }
+
+    private static double finiteOr(double value, double fallback) {
+        return Double.isFinite(value) ? value : fallback;
     }
 
     public Material getMaterial() {
@@ -154,13 +172,8 @@ public class MobState {
 
     private int getIncomeEvolution(int playerIncome) {
         if (!isAdvanced) return 0;
-        int evolutionByIncome = 0;
-        int nextEvolutionRequierment = (int) (cost * incomeEvolutionBase);
-        while (playerIncome > nextEvolutionRequierment) {
-            evolutionByIncome++;
-            nextEvolutionRequierment = (int) (nextEvolutionRequierment * costMultiplier);
-        }
-        return Math.min(evolutionByIncome, maxEvolution);
+        return MobEvolutionMath.evolutionStars(cost, incomeEvolutionBase, costMultiplier,
+                maxEvolution, playerIncome);
     }
 
     public String getIncomeEvolutionText(int playerIncome) {
@@ -174,14 +187,8 @@ public class MobState {
 
     public int getIncomeForNextEvolutionByIncome(int playerIncome) {
         if (!isAdvanced) return 0;
-        int evolutionByIncome = getIncomeEvolution(playerIncome);
-        if (evolutionByIncome >= maxEvolution) return 0;
-
-        int nextEvolutionRequierment = (int) (cost * incomeEvolutionBase);
-        while (playerIncome > nextEvolutionRequierment) {
-            nextEvolutionRequierment = (int) (nextEvolutionRequierment * costMultiplier);
-        }
-        return nextEvolutionRequierment;
+        return MobEvolutionMath.nextRequirement(cost, incomeEvolutionBase, costMultiplier,
+                maxEvolution, playerIncome);
     }
 
     /**
