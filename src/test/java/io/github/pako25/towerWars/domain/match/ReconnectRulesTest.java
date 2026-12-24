@@ -1,4 +1,4 @@
-package io.github.pako25.towerWars.GameManagment;
+package io.github.pako25.towerWars.domain.match;
 
 import org.junit.jupiter.api.Test;
 
@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Pure-Java tests for the mid-match reconnect grace window.
+ * Pure-Java tests for the mid-match reconnect grace window (server-tick clock).
  */
 class ReconnectRulesTest {
 
@@ -52,9 +52,9 @@ class ReconnectRulesTest {
     void remainingSecondsRoundsUpAndStopsAtZero() {
         assertEquals(0, ReconnectRules.remainingSeconds(1_000_000L, 1_000_000L));
         assertEquals(0, ReconnectRules.remainingSeconds(1_000_001L, 1_000_000L));
-        assertEquals(1, ReconnectRules.remainingSeconds(999_999L, 1_000_000L));
-        assertEquals(1, ReconnectRules.remainingSeconds(999_000L, 1_000_000L));
-        assertEquals(2, ReconnectRules.remainingSeconds(998_001L, 1_000_000L));
-        assertEquals(300, ReconnectRules.remainingSeconds(0L, 300_000L));
+        assertEquals(1, ReconnectRules.remainingSeconds(999_981L, 1_000_000L), "19 ticks -> 1s");
+        assertEquals(1, ReconnectRules.remainingSeconds(999_980L, 1_000_000L), "20 ticks -> 1s");
+        assertEquals(2, ReconnectRules.remainingSeconds(999_979L, 1_000_000L), "21 ticks -> 2s");
+        assertEquals(300, ReconnectRules.remainingSeconds(0L, 6_000L));
     }
 }

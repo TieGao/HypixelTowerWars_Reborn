@@ -10,7 +10,9 @@ import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import io.github.pako25.towerWars.application.match.MatchService;
+import io.github.pako25.towerWars.application.match.ReconnectGraceService;
 import io.github.pako25.towerWars.application.party.PartyManager;
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -32,6 +34,7 @@ public final class PluginContext implements AutoCloseable {
 
     private final JavaPlugin plugin;
     private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService = new PlayerSessionService<>();
+    private final ReconnectGraceService reconnectGraceService;
     private GameManager gameManager;
     private MatchService matchService;
     private SkillManager skillManager;
@@ -43,6 +46,12 @@ public final class PluginContext implements AutoCloseable {
 
     private PluginContext(JavaPlugin plugin) {
         this.plugin = plugin;
+        this.reconnectGraceService = new ReconnectGraceService(Bukkit::getCurrentTick,
+                (delayTicks, task) -> {
+                    org.bukkit.scheduler.BukkitTask bukkitTask = plugin.getServer().getScheduler()
+                            .runTaskLater(plugin, task, Math.max(0L, delayTicks));
+                    return bukkitTask::cancel;
+                });
     }
 
     /** Creates the context for this plugin enable. */
@@ -74,6 +83,11 @@ public final class PluginContext implements AutoCloseable {
     /** Instance-owned registry of player sessions and pending lobby snapshots. */
     public PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService() {
         return sessionService;
+    }
+
+    /** Shared-tick coordinator for team reconnect grace windows. */
+    public ReconnectGraceService reconnectGraceService() {
+        return reconnectGraceService;
     }
 
     public GameManager gameManager() {
@@ -129,6 +143,7 @@ public final class PluginContext implements AutoCloseable {
         // before close() is invoked.
         sessionService.clear();
         TWPlayer.bindSessionService(null);
+        reconnectGraceService.clear();
         gameManager = null;
         matchService = null;
         skillManager = null;

@@ -16,10 +16,6 @@ import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.conversations.Conversation;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -34,7 +30,6 @@ public class ArenaEditor {
     private static final List<ArenaEditor> EditorList = new ArrayList<>();
     /** Arena names end up in file names and config.yml; keep them path-safe. */
     private static final Pattern ARENA_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
-    private static boolean quitListenerRegistered = false;
     private static final int SLOT_INSTRUCTIONS_BOOK = 6;
     private static final int SLOT_OPTIONS = 7;
     private static final int SLOT_EXIT = 8;
@@ -106,6 +101,11 @@ public class ArenaEditor {
         closeInstanceByPlayer(twPlayer, false, true);
     }
 
+    /** Silent disconnect/shutdown discard: never notifies the quitting player. */
+    public static void discardOnQuit(TWPlayer twPlayer) {
+        closeInstanceByPlayer(twPlayer, false, false);
+    }
+
     /**
      * @param explicitSave true only for a caller-initiated save action.
      * @param notify send chat feedback; false on disconnect/server shutdown.
@@ -168,7 +168,6 @@ public class ArenaEditor {
         this.plugin = CustomConfig.getPlugin();
         this.gameManager = gameManager;
         this.availableColors = gameManager.getAllColors();
-        ensureQuitListener();
 
         List<String> allArenas = gameManager.getAllArenas();
         if (allArenas.contains(arenaName)) {
@@ -495,26 +494,6 @@ public class ArenaEditor {
             // Legacy/partial session without a snapshot: at least drop editor items.
             player.getInventory().clear();
         }
-    }
-
-    /**
-     * Disconnect safety net: close the draft as a discard before
-     * TWPlayer.leaveServer() reaches its own close call. Registered at LOWEST so
-     * it runs before the normal quit listener; P0-08's session snapshot then
-     * restores the player's inventory/GameMode/location.
-     */
-    private static void ensureQuitListener() {
-        if (quitListenerRegistered) return;
-        quitListenerRegistered = true;
-        JavaPlugin plugin = CustomConfig.getPlugin();
-        plugin.getServer().getPluginManager().registerEvents(new Listener() {
-            @EventHandler(priority = EventPriority.LOWEST)
-            public void onPlayerQuit(PlayerQuitEvent event) {
-                TWPlayer quitting = TWPlayer.getTWPlayer(event.getPlayer().getUniqueId());
-                if (quitting == null || !quitting.isInEditor()) return;
-                closeInstanceByPlayer(quitting, false, false);
-            }
-        }, plugin);
     }
 
     public void beginMaterialPrompt(Conversation conversation) {

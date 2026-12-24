@@ -104,8 +104,9 @@ public class TowerWars {
         plugin.getServer().getPluginManager().registerEvents(new SummonMobListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(AntiFire.getListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(
-                new PlayerJoinLeaveListener(PluginContext.get().gameManager(), PluginContext.get().skillManager(),
-                        PluginContext.get().autoSummonManager()), plugin);
+                new PlayerConnectionListener(PluginContext.get().gameManager(), PluginContext.get().skillManager(),
+                        PluginContext.get().autoSummonManager(), PluginContext.get().reconnectGraceService(),
+                        PluginContext.get().partyManager(), PluginContext.get().sessionService()), plugin);
         plugin.getServer().getPluginManager().registerEvents(new PlayerDeathListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new InventoryClickListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new UpgradeTowerListener(), plugin);
@@ -120,8 +121,6 @@ public class TowerWars {
         plugin.getServer().getPluginManager().registerEvents(PluginContext.get().signManager(), plugin);
         plugin.getServer().getPluginManager().registerEvents(PluginContext.get().projectileDespawnListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(EndermanTeleportListener.getListener(), plugin);
-        // Free team formation: party invites and disconnect cleanup (a Listener).
-        plugin.getServer().getPluginManager().registerEvents(PluginContext.get().partyManager(), plugin);
     }
 
     private void registerCommands() {

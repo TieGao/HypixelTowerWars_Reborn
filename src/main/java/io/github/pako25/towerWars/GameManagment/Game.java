@@ -8,6 +8,7 @@ import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.application.match.SpectatorService;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.team.TeamMode;
@@ -25,7 +26,6 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -65,7 +65,8 @@ public class Game {
      * in vanilla spectator mode and are released back to the lobby when this
      * game ends, when they run /towerwars leave, or when they disconnect.
      */
-    private final List<TWPlayer> spectators = new ArrayList<>();
+    /** Bidirectional spectator registry owned by this match. */
+    private final SpectatorService<TWPlayer> spectatorService = new SpectatorService<>();
     /** True during the pre-match preparation phase (select team + skill). */
     private boolean preparing = false;
     private final List<TWPlayer> preparingPlayers = new ArrayList<>();
@@ -607,21 +608,31 @@ public class Game {
         return SpectatorRules.shouldSpectate(otherAliveTracks, matchEnding, cancelled);
     }
 
-    /** Registers a player who just entered spectator mode for this match. */
-    public void addSpectator(TWPlayer twPlayer) {
-        if (twPlayer != null && !spectators.contains(twPlayer)) {
-            spectators.add(twPlayer);
+    /**
+     * Registers a player who just entered spectator mode for this match.
+     * Rejects anyone not actually in {@link io.github.pako25.towerWars.domain.session.SessionState#SPECTATING}
+     * or already bound to another match.
+     */
+    public boolean addSpectator(TWPlayer twPlayer) {
+        if (twPlayer == null || twPlayer.state() != io.github.pako25.towerWars.domain.session.SessionState.SPECTATING) {
+            return false;
         }
+        return spectatorService.enter(matchId, twPlayer);
     }
 
     /** Removes a spectator who left on their own or disconnected. */
     public void removeSpectator(TWPlayer twPlayer) {
-        if (twPlayer != null) spectators.remove(twPlayer);
+        spectatorService.leave(twPlayer);
     }
 
     /** Players currently watching this match after being eliminated. */
     public List<TWPlayer> getSpectators() {
-        return Collections.unmodifiableList(spectators);
+        return spectatorService.spectatorsOf(matchId);
+    }
+
+    /** Bidirectional spectator registry for this match (read-only access). */
+    public SpectatorService<TWPlayer> spectatorService() {
+        return spectatorService;
     }
 
     /**
@@ -763,9 +774,8 @@ public class Game {
      * left or disconnected are no longer in the list.
      */
     private void releaseSpectators() {
-        if (spectators.isEmpty()) return;
-        List<TWPlayer> snapshot = new ArrayList<>(spectators);
-        spectators.clear();
+        List<TWPlayer> snapshot = spectatorService.releaseAll(matchId);
+        if (snapshot.isEmpty()) return;
         for (TWPlayer spectator : snapshot) {
             try {
                 if (spectator != null && spectator.getSpectatingGame() == this) {

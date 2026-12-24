@@ -10,7 +10,6 @@ import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
 import io.github.pako25.towerWars.GameManagment.PlayerStats;
-import io.github.pako25.towerWars.GameManagment.ReconnectRules;
 import io.github.pako25.towerWars.Player.Inventories.PlaceTowerInventory;
 import io.github.pako25.towerWars.Player.Inventories.SummonMobInventory;
 import io.github.pako25.towerWars.Player.Inventories.UpgradeTowerInventory;
@@ -21,7 +20,10 @@ import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerType;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.application.session.SessionParticipant;
+import io.github.pako25.towerWars.application.match.ReconnectGraceService;
+import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.domain.session.SessionScope;
+import io.github.pako25.towerWars.domain.match.ReconnectRules;
 import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.domain.session.SessionTransitionRules;
 import io.github.pako25.towerWars.lang.Lang;
@@ -33,6 +35,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.GameMode;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -42,7 +45,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 
@@ -58,6 +60,8 @@ public class TWPlayer implements SessionParticipant {
     private final GameManager gameManager;
     private final SkillManager skillManager;
     private final AutoSummonManager autoSummonManager;
+    private final ReconnectGraceService reconnectGraceService;
+    private final PartyManager partyManager;
     private Track track;
     private Game game;
     /**
@@ -74,8 +78,6 @@ public class TWPlayer implements SessionParticipant {
     private SessionScope scope = SessionScope.EMPTY;
     /** Match being watched while {@link SessionState#SPECTATING}; null otherwise. */
     private Game spectatingGame;
-    private long reconnectExpiresAtMillis = 0L;
-    private int reconnectTaskId = -1;
     /** Inventory held in memory while disconnected; the saved player data stays empty. */
     private ItemStack[] savedReconnectContents;
     private ItemStack[] savedReconnectArmor;
@@ -94,20 +96,32 @@ public class TWPlayer implements SessionParticipant {
     private int skillReadyTick = 0;
 
     private TWPlayer(Player player, JavaPlugin plugin, GameManager gameManager, SkillManager skillManager,
-                     AutoSummonManager autoSummonManager) {
+                     AutoSummonManager autoSummonManager, ReconnectGraceService reconnectGraceService,
+                     PartyManager partyManager) {
         this.player = player;
         this.plugin = plugin;
         this.gameManager = gameManager;
         this.skillManager = skillManager;
         this.autoSummonManager = autoSummonManager;
+        this.reconnectGraceService = reconnectGraceService;
+        this.partyManager = partyManager;
     }
 
     public static TWPlayer newTWPlayer(Player player, JavaPlugin plugin, GameManager gameManager,
-                                       SkillManager skillManager, AutoSummonManager autoSummonManager) {
-        TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager);
+                                       SkillManager skillManager, AutoSummonManager autoSummonManager,
+                                       ReconnectGraceService reconnectGraceService,
+                                       PartyManager partyManager) {
+        TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager,
+                reconnectGraceService, partyManager);
         PlayerSessionService<TWPlayer, PlayerSnapshot> service = sessionService();
         TWPlayer existing = service.get(player.getUniqueId());
         if (existing != null) {
+            if (existing.isReconnecting() && !reconnectGraceService.isReconnecting(existing.id())) {
+                // Stale grace state with no live record/task: force a clean detach
+                // so the newly joined Player is not bound to the old offline object.
+                existing.abortGame();
+                service.remove(player.getUniqueId(), existing);
+            }
             if (!existing.isIdle()) return existing;
             // A stale idle entry survived a quit: restore its snapshot (if any)
             // and evict it before registering the fresh session.
@@ -416,7 +430,7 @@ public class TWPlayer implements SessionParticipant {
     public void gameEnd(boolean lost, boolean showTitle) {
         boolean wasTeam = track != null && track.isTeam();
         boolean ranked = game == null || game.isRankedMatch();
-        releaseActiveGameState(SessionState.IDLE, SessionScope.EMPTY);
+        detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
         restoreSessionSnapshot();
         finishGame(lost, wasTeam, ranked, showTitle);
         if (!player.isOnline()) {
@@ -442,9 +456,14 @@ public class TWPlayer implements SessionParticipant {
         boolean ranked = game.isRankedMatch();
         SessionScope spectatorScope = SessionScope.forMatch(game.getMatchId(),
                 track == null ? null : track.getUUID().toString(), game.getArenaName());
-        releaseActiveGameState(SessionState.SPECTATING, spectatorScope);
+        detachFromSession(SessionState.SPECTATING, spectatorScope);
         spectatingGame = game;
-        game.addSpectator(this);
+        if (!game.addSpectator(this)) {
+            spectatingGame = null;
+            detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
+            restoreSessionSnapshot();
+            return;
+        }
         player.setGameMode(GameMode.SPECTATOR);
         player.setInvulnerable(true);
         player.setFireTicks(0);
@@ -522,8 +541,14 @@ public class TWPlayer implements SessionParticipant {
         return player != null && player.isOnline();
     }
 
+    /**
+     * Shared lane deadline in server ticks, or 0 when not in reconnect grace.
+     * @deprecated the old millisecond clock was replaced by a single server-tick clock;
+     *             use {@link ReconnectGraceService#expiresAtTick(UUID)} instead.
+     */
+    @Deprecated
     public long getReconnectExpiresAtMillis() {
-        return reconnectExpiresAtMillis;
+        return reconnectGraceService.expiresAtTick(id());
     }
 
     /**
@@ -539,7 +564,6 @@ public class TWPlayer implements SessionParticipant {
         int configuredSeconds = Settings.getInt("game.reconnect_grace_seconds");
         if (!ReconnectRules.isEnabled(configuredSeconds) || track == null || game == null) return false;
         int seconds = ReconnectRules.effectiveGraceSeconds(configuredSeconds);
-        cancelReconnectTask();
         discardSavedReconnectInventory();
         snapshotAndClearReconnectInventory();
         // Leave the outgoing player's saved position/abilities in lobby state
@@ -557,20 +581,20 @@ public class TWPlayer implements SessionParticipant {
         } else if (locationBeforeGame != null) {
             player.teleport(locationBeforeGame);
         }
-        transitionTo(SessionState.RECONNECT_GRACE);
-        reconnectExpiresAtMillis = System.currentTimeMillis() + seconds * 1000L;
+        ReconnectGraceService.LaneKey lane = new ReconnectGraceService.LaneKey(
+                game.getMatchId(), track.getUUID());
+        boolean graceStarted;
         try {
-            BukkitTask expiry = plugin.getServer().getScheduler().runTaskLater(
-                    plugin, this::expireReconnectGrace, ReconnectRules.graceTicks(seconds));
-            reconnectTaskId = expiry.getTaskId();
+            graceStarted = reconnectGraceService.begin(id(), lane, configuredSeconds, this::expireReconnectGrace);
         } catch (RuntimeException ex) {
-            // Plugin is disabling / scheduler unavailable: no grace possible.
-            reconnectTaskId = -1;
-            transitionTo(SessionState.PLAYING);
-            reconnectExpiresAtMillis = 0L;
+            graceStarted = false;
+        }
+        if (!graceStarted) {
+            // Scheduler unavailable or grace disabled: fall back to immediate forfeit.
             discardSavedReconnectInventory();
             return false;
         }
+        transitionTo(SessionState.RECONNECT_GRACE);
         try {
             if (sidebar != null) sidebar.delete();
         } catch (Exception ignored) {
@@ -628,37 +652,34 @@ public class TWPlayer implements SessionParticipant {
         savedReconnectOffhand = null;
     }
 
-    private void cancelReconnectTask() {
-        if (reconnectTaskId != -1) {
-            try {
-                plugin.getServer().getScheduler().cancelTask(reconnectTaskId);
-            } catch (RuntimeException ignored) {
-                // Scheduler already stopped with the plugin.
-            }
-            reconnectTaskId = -1;
-        }
-    }
-
     /**
-     * Scheduled expiry: the player did not reconnect in time, so apply the
-     * old disconnect-forfeit handling now (offline-safe).
+     * Shared lane deadline reached: the player did not reconnect in time, so
+     * apply the offline disconnect-forfeit handling (offline-safe).
      */
     private void expireReconnectGrace() {
-        reconnectTaskId = -1;
         if (state != SessionState.RECONNECT_GRACE) return;
-        reconnectExpiresAtMillis = 0L;
         discardSavedReconnectInventory();
-        // leaveQueue sees RECONNECT_GRACE and applies the offline forfeit path,
-        // which transitions this session back to IDLE through gameEnd().
-        gameManager.leaveQueue(this);
-        if (state == SessionState.RECONNECT_GRACE || state == SessionState.PLAYING) {
-            releaseActiveGameState(SessionState.IDLE, SessionScope.EMPTY);
-            restoreSessionSnapshot();
-        }
-        skillManager.onPlayerLeave(this);
         UUID id = player.getUniqueId();
-        PlayerStats.closePlayerInstance(id);
-        sessionService().remove(id, this);
+        try {
+            // leaveQueue sees RECONNECT_GRACE and applies the offline forfeit path,
+            // which transitions this session back to IDLE through gameEnd().
+            gameManager.leaveQueue(this);
+            if (state == SessionState.RECONNECT_GRACE || state == SessionState.PLAYING) {
+                detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
+                restoreSessionSnapshot();
+            }
+            skillManager.onPlayerLeave(this);
+        } finally {
+            // Party seat release, session removal and stats cleanup happen
+            // through detachFromSession above; these are the final safety net.
+            if (state != SessionState.IDLE) {
+                detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
+                restoreSessionSnapshot();
+            }
+            reconnectGraceService.restore(id);
+            PlayerStats.closePlayerInstance(id);
+            sessionService().remove(id, this);
+        }
     }
 
     /**
@@ -673,18 +694,18 @@ public class TWPlayer implements SessionParticipant {
                 || !newPlayer.getUniqueId().equals(player.getUniqueId())) {
             return false;
         }
-        long now = System.currentTimeMillis();
+        long now = Bukkit.getCurrentTick();
+        long expiresAtTick = reconnectGraceService.expiresAtTick(id());
         if (!ReconnectRules.canRestore(true, game != null && track != null,
-                now, reconnectExpiresAtMillis)) {
-            // Expired by wall clock, or state was already torn down: finish the
+                now, expiresAtTick)) {
+            // Expired on the server tick clock, or state was already torn down: finish the
             // old participation and let the caller create a fresh lobby entry.
             expireReconnectGrace();
             return false;
         }
-        int secondsLeft = ReconnectRules.remainingSeconds(now, reconnectExpiresAtMillis);
-        cancelReconnectTask();
+        int secondsLeft = ReconnectRules.remainingSeconds(now, expiresAtTick);
+        reconnectGraceService.restore(id());
         transitionTo(SessionState.PLAYING);
-        reconnectExpiresAtMillis = 0L;
         this.player = newPlayer;
         restoreReconnectInventory(newPlayer);
         newPlayer.closeInventory();
@@ -717,12 +738,26 @@ public class TWPlayer implements SessionParticipant {
     }
 
     /**
-     * Shared cleanup for leaving active play (lobby return, elimination into
-     * spectator mode, forfeit). Clears skill state, sidebar, inventory and
-     * protection while the old track/game references are still set, then applies
-     * the single controlled state transition.
+     * Single idempotent teardown shared by {@code gameEnd}, {@code leaveServer},
+     * {@code expireReconnectGrace} and {@code abortGame}. Clears skill state,
+     * sidebar, reconnect grace, inventory and protection while the old
+     * track/game references are still set, then applies the controlled state
+     * transition. Callers that return to the lobby restore the session snapshot
+     * afterwards; elimination into spectator mode deliberately keeps the
+     * player in the arena.
      */
-    private void releaseActiveGameState(SessionState nextState, SessionScope nextScope) {
+    private void detachFromSession(SessionState nextState, SessionScope nextScope) {
+        boolean wasInGrace = state == SessionState.RECONNECT_GRACE;
+        if (state == SessionState.SPECTATING) {
+            Game watched = spectatingGame;
+            spectatingGame = null;
+            if (watched != null) watched.removeSpectator(this);
+        }
+        if (state == SessionState.IDLE && track == null && game == null
+                && sidebar == null && !reconnectGraceService.isReconnecting(id())) {
+            transitionTo(nextState, nextScope);
+            return;
+        }
         // Clean up cooldowns, portals and fireballs owned by this lane while
         // the track reference is still available.
         skillManager.onGameEnd(this, track);
@@ -735,8 +770,17 @@ public class TWPlayer implements SessionParticipant {
             System.out.println("Sidebar couldn't be deleted.");
         }
         sidebar = null;
-        cancelReconnectTask();
-        reconnectExpiresAtMillis = 0L;
+        UUID id = id();
+        if (id != null) {
+            boolean hadGrace = reconnectGraceService.restore(id);
+            // Any teardown of a grace session (match end, abort, expiry, quit)
+            // must release the reserved party seat; only a live reconnect
+            // restore (which does not call detachFromSession) keeps it.
+            if ((wasInGrace || hadGrace) && nextState != SessionState.RECONNECT_GRACE
+                    && !player.isOnline()) {
+                partyManager.onReconnectGraceExpired(id, player.getName());
+            }
+        }
         discardSavedReconnectInventory();
         if (player != null && player.isOnline()) {
             player.getInventory().clear();
@@ -829,7 +873,7 @@ public class TWPlayer implements SessionParticipant {
     public void abortGame() {
         if (state == SessionState.PLAYING || state == SessionState.PREPARING
                 || state == SessionState.SPECTATING || state == SessionState.RECONNECT_GRACE) {
-            releaseActiveGameState(SessionState.IDLE, SessionScope.EMPTY);
+            detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
         } else if (state == SessionState.QUEUED) {
             transitionTo(SessionState.IDLE, SessionScope.EMPTY);
         }
@@ -862,12 +906,15 @@ public class TWPlayer implements SessionParticipant {
             sidebar = null;
         }
         if (state == SessionState.EDITING) {
-            ArenaEditor.closeInstanceByPlayer(this, false);
+            ArenaEditor.discardOnQuit(this);
             restoreSessionSnapshot();
         }
         if (state == SessionState.QUEUED) {
             gameManager.leaveQueue(this);
         }
+        // Idempotent safety net: any leftover active-game reference or grace
+        // handle is released through the same teardown used by gameEnd/abort.
+        detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
         skillManager.onPlayerLeave(this);
         PlayerStats.closePlayerInstance(player.getUniqueId());
     }

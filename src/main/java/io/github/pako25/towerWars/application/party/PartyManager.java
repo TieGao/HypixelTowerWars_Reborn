@@ -3,13 +3,11 @@ package io.github.pako25.towerWars.application.party;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.domain.match.TeamOfflineRules;
 import io.github.pako25.towerWars.team.PartyRules;
 import io.github.pako25.towerWars.team.TeamMode;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,10 +25,11 @@ import java.util.UUID;
  * first entry of the member list, so when the leader leaves the next member in
  * join order becomes leader.</p>
  *
- * <p>This class is registered as a {@link Listener} so a disconnecting player
- * is removed from their party and their pending invites are dropped.</p>
+ * <p>Disconnect handling is invoked by the single {@code PlayerConnectionListener}
+ * so party seats can be held across a reconnect grace window. No Bukkit listener
+ * is registered here.</p>
  */
-public final class PartyManager implements Listener {
+public final class PartyManager {
 
     /** How long an invite stays acceptable: 60 seconds. */
     public static final long INVITE_TIMEOUT_MILLIS = 60_000L;
@@ -311,13 +310,19 @@ public final class PartyManager implements Listener {
     // Disconnect cleanup
     // ------------------------------------------------------------------
 
-    @EventHandler
-    public void onPlayerQuit(PlayerQuitEvent event) {
-        UUID playerId = event.getPlayer().getUniqueId();
-        String playerName = event.getPlayer().getName();
+    /**
+     * Central disconnect hook called exactly once by {@code PlayerConnectionListener}.
+     *
+     * @param keepSeat true when the player entered the mid-match reconnect grace;
+     *                 their party seat is preserved until they reconnect or the
+     *                 shared lane deadline expires
+     */
+    public void onPlayerDisconnect(UUID playerId, String playerName, boolean keepSeat) {
+        if (playerId == null) return;
         // Drop invites this player sent or received, even when they are solo.
         invitesByTarget.remove(playerId);
         clearInvitesFrom(playerId);
+        if (TeamOfflineRules.shouldPreservePartySeat(keepSeat)) return;
 
         List<UUID> before = getPartyMembers(playerId);
         if (before.isEmpty()) {
@@ -339,6 +344,11 @@ public final class PartyManager implements Listener {
         } else if (wasLeader) {
             send(remaining.get(0), "party.leave.new_leader", nameOf(remaining.get(0)));
         }
+    }
+
+    /** Called when a reconnect-grace member's shared lane deadline expires. */
+    public void onReconnectGraceExpired(UUID playerId, String playerName) {
+        onPlayerDisconnect(playerId, playerName, false);
     }
 
     // ------------------------------------------------------------------
