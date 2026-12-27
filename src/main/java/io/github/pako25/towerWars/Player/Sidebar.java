@@ -20,10 +20,12 @@ import java.util.Locale;
 /**
  * Per-match sidebar with stable row identities and original scoreboard restore.
  *
- * <p>Each row is a fixed unique entry whose visible text lives in its Team
- * prefix, so lane updates, language switches and 6-lane matches can never
- * collide on old string keys or score values. The player's pre-match scoreboard
- * is saved once and restored on {@link #delete()}.</p>
+ * <p>Each row is a fixed unique, invisible entry whose visible text lives in
+ * its Team prefix, so lane updates, language switches and 6-lane matches can
+ * never collide on old string keys or score values. The entry itself must not
+ * render: Minecraft displays prefix + entry + suffix, so a readable entry like
+ * {@code tw-row-0} would leak into every line. The player's pre-match
+ * scoreboard is saved once and restored on {@link #delete()}.</p>
  */
 public class Sidebar {
 
@@ -68,9 +70,10 @@ public class Sidebar {
 
         rowTeams = new Team[ROW_COUNT];
         for (int i = 0; i < ROW_COUNT; i++) {
-            String entry = "tw-row-" + i;
+            String entry = invisibleEntry(i);
             Team team = scoreboard.registerNewTeam("tw-team-" + i);
             team.addEntry(entry);
+            team.suffix(Component.empty());
             rowTeams[i] = team;
             objective.getScore(entry).setScore(ROW_COUNT - 1 - i);
         }
@@ -135,6 +138,15 @@ public class Sidebar {
         int index = ROW_COUNT - 1 - score;
         if (index < 0 || index >= ROW_COUNT || rowTeams[index] == null) return;
         rowTeams[index].prefix(text);
+    }
+
+    /**
+     * A unique scoreboard entry that renders no glyphs. Legacy formatting
+     * codes are invisible but still count as distinct entry strings, which is
+     * what lets all 16 rows keep stable score values.
+     */
+    private static String invisibleEntry(int index) {
+        return String.format(Locale.ROOT, "§%x§r", index & 0xF);
     }
 
     private Component goldBuilder(int gold) {
