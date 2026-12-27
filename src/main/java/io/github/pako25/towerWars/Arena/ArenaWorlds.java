@@ -10,6 +10,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -74,10 +75,21 @@ public final class ArenaWorlds {
             // Bukkit resolves relative world folders against the server root.
             worldDir = new File(plugin.getServer().getWorldContainer(), worldName);
         }
-        if (!new File(worldDir, "level.dat").exists()) {
+        boolean topLevelWorld = new File(worldDir, "level.dat").exists();
+        File migratedDimension = migratedDimensionDir(plugin, worldName);
+        boolean migratedWorld = migratedDimension != null
+                && (new File(migratedDimension, "region").isDirectory()
+                || new File(migratedDimension, "data").isDirectory());
+        if (!topLevelWorld && !migratedWorld) {
             plugin.getLogger().warning("Arena world '" + worldName + "' has no level.dat at "
-                    + worldDir.getPath() + "; arenas using it will not be playable.");
+                    + worldDir.getPath() + " and no migrated dimension at "
+                    + (migratedDimension == null ? "<unknown>" : migratedDimension.getPath())
+                    + "; arenas using it will not be playable.");
             return null;
+        }
+        if (!topLevelWorld) {
+            plugin.getLogger().info("Arena world '" + worldName
+                    + "' lives in Paper's migrated dimension folder " + migratedDimension.getPath());
         }
 
         try {
@@ -92,6 +104,26 @@ public final class ArenaWorlds {
             plugin.getLogger().warning("Failed to load arena world '" + worldName + "': " + ex);
             return null;
         }
+    }
+
+    /**
+     * Paper 26.x moves additional overworld dimensions into
+     * {@code <main-world>/dimensions/minecraft/<lowercase-world-name>/} after
+     * their first load. Return that candidate directory so a second boot can
+     * still find and load the arena world. The directory may not exist yet;
+     * callers decide whether it contains world data.
+     */
+    private static File migratedDimensionDir(org.bukkit.plugin.Plugin plugin, String worldName) {
+        if (worldName == null || worldName.isEmpty()) {
+            return null;
+        }
+        List<World> worlds = plugin.getServer().getWorlds();
+        if (worlds.isEmpty()) {
+            return null;
+        }
+        String mainWorldName = worlds.get(0).getName();
+        File mainWorldFolder = new File(plugin.getServer().getWorldContainer(), mainWorldName);
+        return new File(mainWorldFolder, "dimensions/minecraft/" + worldName.toLowerCase(Locale.ROOT));
     }
 
     /**
