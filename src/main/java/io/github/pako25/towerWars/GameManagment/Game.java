@@ -6,9 +6,11 @@ import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.config.Rulesets;
 import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.domain.mode.GameModeDefinition;
 import io.github.pako25.towerWars.application.match.SpectatorService;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.application.party.PartyManager;
@@ -44,6 +46,8 @@ public class Game {
     private final TeamMode mode;
     /** Players per track/team: 1 in solo, teams.team_size (validated) in team mode. */
     private final int teamSize;
+    /** Queue, allocation, win-condition, round and ruleset policies for this match. */
+    private final GameModeDefinition modeDefinition;
     private Material towerPlaceMaterial;
 
     private BukkitTask gameTicker;
@@ -96,15 +100,26 @@ public class Game {
      */
     public Game(List<TWPlayer> twPlayers, String arenaName, ArenaSlot arenaSlot,
                 TeamMode mode, int teamSize, GameManager gameManager) {
+        this(twPlayers, arenaName, arenaSlot,
+                GameModeDefinition.builtin(mode, teamSize, 0, Rulesets.current()), gameManager);
+    }
+
+    /** Fully policy-driven constructor used by {@link GameQueue}/{@link GameManager}. */
+    public Game(List<TWPlayer> twPlayers, String arenaName, ArenaSlot arenaSlot,
+                GameModeDefinition modeDefinition, GameManager gameManager) {
         if (arenaSlot == null) {
             throw new IllegalArgumentException("Arena '" + arenaName + "' has no configured slot");
+        }
+        if (modeDefinition == null) {
+            throw new IllegalArgumentException("Arena '" + arenaName + "' has no game mode definition");
         }
         this.plugin = CustomConfig.getPlugin();
         this.arenaName = arenaName;
         this.arenaSlot = arenaSlot;
         this.gameManager = gameManager;
-        this.mode = mode == null ? TeamMode.SOLO : mode;
-        this.teamSize = TeamRules.teamSize(this.mode, teamSize);
+        this.modeDefinition = modeDefinition;
+        this.mode = modeDefinition.mode();
+        this.teamSize = modeDefinition.teamSize();
         startGame(twPlayers);
     }
 
@@ -130,6 +145,10 @@ public class Game {
         return arenaSlot.worldName();
     }
 
+    public GameModeDefinition getModeDefinition() {
+        return modeDefinition;
+    }
+
     public void startGame(List<TWPlayer> twPlayers) {
         try {
             int preparationSeconds = Math.max(0, Settings.getInt("game.preparation_seconds"));
@@ -137,7 +156,7 @@ public class Game {
                 startPreparation(twPlayers, preparationSeconds);
             } else {
                 List<TWPlayer> ordered = gameManager.getPartyManager().orderForTeams(twPlayers, this.mode, this.teamSize);
-                initialiseTracks(TeamRules.partition(ordered, mode, teamSize));
+                initialiseTracks(modeDefinition.teamAllocator().allocate(ordered));
             }
             gameTicker = (new BukkitRunnable() {
                 @Override
@@ -201,7 +220,8 @@ public class Game {
         // 1 second = 4 game ticks (tickGame runs every 5 server ticks and
         // increments tickCounter once per run).
         int powerCreepIntervalTicks = Math.max(1, Settings.getInt("power_creep.interval_seconds")) * 4;
-        if (tickCounter % powerCreepIntervalTicks == 0) {
+        if (modeDefinition.rulesetPolicy().powerCreepEnabled()
+                && tickCounter % powerCreepIntervalTicks == 0) {
             for (Track track : new ArrayList<>(trackList)) {
                 track.powerCreep();
             }
@@ -601,7 +621,9 @@ public class Game {
         // finishAllTracks(), which has already set matchEnding/cancelled; a
         // second "last lane" pass here would overwrite the reason and award a
         // win to the last track on an unranked ending.
-        if (!matchEnding && !cancelled && trackList.size() == 1 && tickCounter < maxTime * 4) {
+        if (!matchEnding && !cancelled
+                && modeDefinition.winCondition().isMatchOver(trackList.size())
+                && tickCounter < maxTime * 4) {
             gameEnd();
         } else if (!trackList.isEmpty()) {
             // 0.3.1/0.4: "The re-stock speed is increased over time as well as
@@ -668,6 +690,7 @@ public class Game {
      * eliminated (0.3.1), not only on the 2.5 minute timer.
      */
     private void powerCreepSurvivors() {
+        if (!modeDefinition.rulesetPolicy().powerCreepEnabled()) return;
         for (Track track : new ArrayList<>(trackList)) {
             track.powerCreep();
         }

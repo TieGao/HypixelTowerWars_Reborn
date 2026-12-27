@@ -1,12 +1,14 @@
 package io.github.pako25.towerWars.team;
 
 /**
- * Shared resources of one lane/team: gold and income.
+ * Shared resources of one lane/team: gold, income and (in the 0.4 ruleset)
+ * monster stock.
  *
  * <p>One instance lives on the {@code Track} and is shared by every member of
  * that team (in solo mode the single player is a one-person team, so behaviour
- * is unchanged). Monster stock is deliberately <b>not</b> here: stock stays
- * per-player on {@code TWPlayer} (archive: team members do not share stock).</p>
+ * is unchanged). Monster stock is normally per-player on {@code TWPlayer}; the
+ * 0.4 ruleset switches the team to this shared pool via
+ * {@code RulesetPolicy.sharedStock()}.</p>
  *
  * <p>Pure Java so the shared-pool arithmetic can be unit tested without a
  * server.</p>
@@ -15,6 +17,7 @@ public final class TeamState {
 
     private int coin;
     private int income;
+    private int stock;
 
     public TeamState(int startingCoin, int startingIncome) {
         this.coin = startingCoin;
@@ -39,6 +42,27 @@ public final class TeamState {
     public void addIncome(int amount) {
         if (amount == 0) return;
         income += amount;
+    }
+
+    public int getStock() {
+        return stock;
+    }
+
+    public void setStock(int stock) {
+        this.stock = Math.max(0, stock);
+    }
+
+    /** Adds stock up to {@code cap}; negative amounts are ignored. */
+    public void addStock(int amount, int cap) {
+        if (amount <= 0) return;
+        stock = Math.min(Math.max(0, cap), stock + amount);
+    }
+
+    /** Consumes one unit of shared stock when available. */
+    public boolean spendStock(int amount) {
+        if (amount < 0 || amount > stock) return false;
+        stock -= amount;
+        return true;
     }
 
     /**

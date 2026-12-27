@@ -373,7 +373,7 @@ public class GameManager {
         }
         Game game = null;
         try {
-            game = new Game(q.getPlayers(), q.getArenaName(), slot, q.getMode(), q.getTeamSize(), this);
+            game = new Game(q.getPlayers(), q.getArenaName(), slot, q.getModeDefinition(), this);
             slotAllocator.assign(slot, game.getMatchId());
             gamesById.put(game.getMatchId(), game);
             q.cancelCountdown(false);
@@ -424,7 +424,8 @@ public class GameManager {
         for (Map.Entry<String, GameQueue> entry : new ArrayList<>(queue.entrySet())) {
             GameQueue q = entry.getValue();
             if (!q.containsPlayer(twPlayer)) continue;
-            if (TeamRules.canForceStart(q.getPlayers().size(), q.getMode(), q.getTeamSize(), q.getMinPlayers(), requiresMinPlayers)) {
+            if (q.getModeDefinition().queuePolicy().canForceStart(q.getPlayers().size(),
+                    q.getMinPlayers(), requiresMinPlayers)) {
                 String key = entry.getKey();
                 startGame(key);
                 queue.remove(key);

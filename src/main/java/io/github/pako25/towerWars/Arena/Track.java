@@ -10,6 +10,7 @@ import io.github.pako25.towerWars.GameManagment.Game;
 import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.domain.mode.StealLifeCompensationRules;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerType;
 import io.github.pako25.towerWars.Player.DisplayNames;
@@ -101,6 +102,8 @@ public class Track {
         this.teamState = new TeamState(
                 TeamRules.startingGold(mode, Settings.getInt("game.starting_gold"), Settings.getInt("teams.starting_gold")),
                 TeamRules.startingIncome(mode, Settings.getInt("game.starting_income"), Settings.getInt("teams.starting_income")));
+        this.teamState.setStock(TeamRules.startingStock(mode,
+                Settings.getInt("game.starting_stock"), Settings.getInt("teams.starting_stock")));
         this.playerSpawn = loadPlayerSpawn();
         loadBounds();
         loadPaths();
@@ -370,6 +373,23 @@ public class Track {
         UUID summonerTrackUUID = cause.getSummonerTrackUUID();
         NamedTextColor summonerColor = cause.getSummonerColor();
         MobType causeType = cause.getMobType();
+        // 0.4: compensate a lower-income thief once per steal event, including
+        // Death Rider's two-life steal (one event, one compensation).
+        if (summonerTrackUUID != null
+                && game.getModeDefinition().rulesetPolicy().stealLifeIncomeCompensation()) {
+            Track thief = null;
+            for (Track candidate : game.getTrackList()) {
+                if (candidate.getUUID().equals(summonerTrackUUID)) {
+                    thief = candidate;
+                    break;
+                }
+            }
+            if (thief != null) {
+                int bonus = StealLifeCompensationRules.compensation(
+                        thief.getTeamState().getIncome(), getTeamState().getIncome());
+                if (bonus > 0) thief.getTeamState().addIncome(bonus);
+            }
+        }
         if (cause.getMobType() == MobType.DEATH_RIDER) {
             // 0.4: "Death Rider removes 1 extra life from the player when
             // reaching the end of the path. This extra life is not stolen, so
@@ -521,11 +541,17 @@ public class Track {
             tower.attackMobs(mobSet);
         }
         if (game.getTickCounter() % 4 == 0) {
-            // Stock is personal (not shared), so every team member refills and
-            // refreshes their own sidebar; gold/income come from the shared pool.
-            for (TWPlayer member : members) {
-                member.increaseStock();
-                member.updateSidebar(false);
+            boolean sharedStock = game.getModeDefinition().rulesetPolicy().sharedStock();
+            if (sharedStock) {
+                // One shared pool per lane: refill it once, not once per member.
+                if (!members.isEmpty()) members.get(0).increaseStock();
+                for (TWPlayer member : members) member.updateSidebar(false);
+            } else {
+                // Legacy/0.3: every member owns and refills a personal stock.
+                for (TWPlayer member : members) {
+                    member.increaseStock();
+                    member.updateSidebar(false);
+                }
             }
         }
 
@@ -695,7 +721,10 @@ public class Track {
     }
 
     public void powerCreep() {
-        mobStates.multiplyPowerCreepMultiplyer((float) Settings.getDouble("power_creep.multiplier"));
+        double multiplier = game != null && game.getModeDefinition() != null
+                ? game.getModeDefinition().rulesetPolicy().powerCreepMultiplier()
+                : Settings.getDouble("power_creep.multiplier");
+        mobStates.multiplyPowerCreepMultiplyer((float) multiplier);
         for (TWPlayer member : members) {
             if (!member.isOnline()) continue;
             member.getPlayer().sendMessage(Lang.c(member.getPlayer(), "track.power_creep"));

@@ -1,6 +1,8 @@
 package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.config.Rulesets;
+import io.github.pako25.towerWars.domain.mode.GameModeDefinition;
 import io.github.pako25.towerWars.domain.session.SessionScope;
 import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.Audio.GameSounds;
@@ -41,6 +43,8 @@ import java.util.List;
 public class GameQueue {
     private final String arenaName;
     private final TeamMode mode;
+    /** Queue, allocation, win-condition and ruleset policies for this match. */
+    private final GameModeDefinition modeDefinition;
     /** Effective players per lane: 1 for solo, teams.team_size (validated) for team. */
     private final int teamSize;
     private final int lanes;
@@ -78,8 +82,10 @@ public class GameQueue {
         if (spawnsRaw == null)
             throw new IllegalArgumentException("Missing 'trackSpawns' section in " + arenaName + ".yml");
         lanes = spawnsRaw.size();
-        teamSize = TeamRules.teamSize(this.mode, Settings.getInt("teams.team_size"));
-        maxPlayers = TeamRules.maxPlayers(lanes, this.mode, teamSize);
+        modeDefinition = GameModeDefinition.builtin(this.mode, Settings.getInt("teams.team_size"),
+                lanes, Rulesets.current());
+        teamSize = modeDefinition.teamSize();
+        maxPlayers = lanes * teamSize;
         minPlayers = TeamRules.minPlayers(this.mode,
                 Settings.getInt("queue.min_players"), Settings.getInt("teams.min_players"));
 
@@ -97,6 +103,10 @@ public class GameQueue {
 
     public TeamMode getMode() {
         return mode;
+    }
+
+    public GameModeDefinition getModeDefinition() {
+        return modeDefinition;
     }
 
     public int getTeamSize() {
@@ -195,7 +205,7 @@ public class GameQueue {
     }
 
     public boolean isFull() {
-        return TeamRules.isFull(players.size(), lanes, mode, teamSize);
+        return modeDefinition.queuePolicy().isFull(players.size(), lanes);
     }
 
     public void addPlayer(TWPlayer twPlayer) {
@@ -311,7 +321,7 @@ public class GameQueue {
     }
 
     public boolean isStartable() {
-        return TeamRules.isStartable(players.size(), mode, teamSize, minPlayers);
+        return modeDefinition.queuePolicy().isStartable(players.size(), minPlayers);
     }
 
     public void cancelCountdown(boolean announce) {

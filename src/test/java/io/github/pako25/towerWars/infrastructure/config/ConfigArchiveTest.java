@@ -296,7 +296,7 @@ class ConfigArchiveTest {
     void bundledSettingsSchemaUsesGuardsAndExcludesVersionKey() {
         ConfigSchema schema = ConfigSchemas.settings();
         assertFalse(schema.paths().isEmpty());
-        assertEquals(47, schema.paths().size());
+        assertEquals(51, schema.paths().size());
         assertFalse(schema.paths().contains(ConfigVersion.KEY));
         assertNotNull(schema.field("game.lives"));
         assertEquals(EffectPolicy.NEXT_GAME, schema.effectPolicy("game.lives"));
@@ -304,6 +304,8 @@ class ConfigArchiveTest {
         assertNotNull(schema.validateValue("game.lives", 0));
         assertNull(schema.validateValue("game.lives", 30));
         assertEquals("not-allowed", schema.validateValue("teams.default_mode", "duo"));
+        assertEquals("not-allowed", schema.validateValue("ruleset", "v9_9"));
+        assertNull(schema.validateValue("ruleset", "v0_4"));
         assertThrows(UnsupportedOperationException.class, () -> schema.paths().add("extra"));
     }
 

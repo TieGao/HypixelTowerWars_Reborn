@@ -74,6 +74,9 @@ public final class ConfigSchemas {
             if ("teams.default_mode".equals(path)) {
                 spec = ConfigFieldSpec.ofEnum(path, String.valueOf(entry.getValue()),
                         Set.of("solo", "team"), policy);
+            } else if ("ruleset".equals(path)) {
+                spec = ConfigFieldSpec.ofEnum(path, String.valueOf(entry.getValue()),
+                        Set.of("v0_3", "v0_4", "custom"), policy);
             } else if ("language.default".equals(path)) {
                 spec = ConfigFieldSpec.builder(path, ConfigFieldSpec.FieldType.STRING, policy)
                         .defaultValue(entry.getValue())

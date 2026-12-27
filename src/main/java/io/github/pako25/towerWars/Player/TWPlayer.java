@@ -67,7 +67,8 @@ public class TWPlayer implements SessionParticipant {
     /**
      * Shared gold/income pool of this player's lane/team. Null outside a game;
      * solo games use a one-person team so behaviour is unchanged. Monster stock
-     * stays in the per-player {@link #stock} field (never shared).
+     * stays in the per-player {@link #stock} field unless the selected ruleset
+     * enables the shared {@code TeamState} pool (0.4 preset).
      */
     private TeamState team;
     private Location placeTowerClickLocation;
@@ -295,8 +296,12 @@ public class TWPlayer implements SessionParticipant {
         // Death Rider has "Infinite Stocks": it never consumes or requires the
         // shared stock pool (Full Guide tooltip; namu: "Stock 무제한").
         if (mobType != MobType.DEATH_RIDER) {
-            if (stock < 1) return SummonResult.NO_STOCK;
-            stock--;
+            if (usesSharedStock()) {
+                if (team == null || !team.spendStock(1)) return SummonResult.NO_STOCK;
+            } else {
+                if (stock < 1) return SummonResult.NO_STOCK;
+                stock--;
+            }
         }
         deductCoin(cost);
         if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGold_spent(cost);
@@ -364,9 +369,12 @@ public class TWPlayer implements SessionParticipant {
         // by Track before it calls gameStart for each member.
         this.team = track.getTeamState();
 
-        // Stock is personal (not shared between team members).
-        stock = TeamRules.startingStock(track.getMode(),
-                Settings.getInt("game.starting_stock"), Settings.getInt("teams.starting_stock"));
+        // 0.4 shared stock was initialised once on the team state by Track.
+        // Legacy/0.3 keeps a personal stock per player.
+        if (!usesSharedStock()) {
+            stock = TeamRules.startingStock(track.getMode(),
+                    Settings.getInt("game.starting_stock"), Settings.getInt("teams.starting_stock"));
+        }
 
         // Sidebar is built after the team state is attached so it starts from
         // the team's actual starting gold/income (solo or team values).
@@ -1007,8 +1015,12 @@ public class TWPlayer implements SessionParticipant {
                 + (game.getTickCounter() / (speedupEverySeconds * 4))
                 + game.getEliminations() * eliminationBonus;
         amount = Math.min(amount, maxPerTick);
-        if (stock < cap) stock += amount;
-        if (stock > cap) stock = cap;
+        if (usesSharedStock()) {
+            if (team != null) team.addStock(amount, cap);
+        } else {
+            if (stock < cap) stock += amount;
+            if (stock > cap) stock = cap;
+        }
         if (summonMobInventory != null && !summonMobInventory.getInventory().getViewers().isEmpty())
             summonMobInventory.loadInventory();
     }
@@ -1045,7 +1057,13 @@ public class TWPlayer implements SessionParticipant {
     }
 
     public int getStock() {
+        if (usesSharedStock() && team != null) return team.getStock();
         return stock;
+    }
+
+    private boolean usesSharedStock() {
+        return game != null && game.getModeDefinition() != null
+                && game.getModeDefinition().rulesetPolicy().sharedStock();
     }
 
     public boolean isInGame() {
