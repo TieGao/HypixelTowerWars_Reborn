@@ -2,6 +2,7 @@ package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.Arena.MobType;
 import io.github.pako25.towerWars.Arena.Track;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.Audio.GameSounds;
 import io.github.pako25.towerWars.Audio.SoundCue;
 import io.github.pako25.towerWars.config.CustomConfig;
@@ -37,6 +38,7 @@ public class Game {
     private final List<Track> trackList = new ArrayList<>();
     private final JavaPlugin plugin;
     private final String arenaName;
+    private final ArenaSlot arenaSlot;
     private final GameManager gameManager;
     /** Solo or team; solo is the legacy one-player-per-track mode. */
     private final TeamMode mode;
@@ -85,8 +87,21 @@ public class Game {
      * preparation ends.
      */
     public Game(List<TWPlayer> twPlayers, String arenaName, TeamMode mode, int teamSize, GameManager gameManager) {
+        this(twPlayers, arenaName, gameManager.firstSlot(arenaName), mode, teamSize, gameManager);
+    }
+
+    /**
+     * Slot-aware constructor. {@code arenaName} remains the template/config id;
+     * {@code arenaSlot} selects the concrete world that hosts this match.
+     */
+    public Game(List<TWPlayer> twPlayers, String arenaName, ArenaSlot arenaSlot,
+                TeamMode mode, int teamSize, GameManager gameManager) {
+        if (arenaSlot == null) {
+            throw new IllegalArgumentException("Arena '" + arenaName + "' has no configured slot");
+        }
         this.plugin = CustomConfig.getPlugin();
         this.arenaName = arenaName;
+        this.arenaSlot = arenaSlot;
         this.gameManager = gameManager;
         this.mode = mode == null ? TeamMode.SOLO : mode;
         this.teamSize = TeamRules.teamSize(this.mode, teamSize);
@@ -100,6 +115,19 @@ public class Game {
 
     public String getArenaName() {
         return arenaName;
+    }
+
+    /** Concrete world slot this match occupies; released on cleanup. */
+    public ArenaSlot getArenaSlot() {
+        return arenaSlot;
+    }
+
+    public String getSlotId() {
+        return arenaSlot.slotId();
+    }
+
+    public String getWorldName() {
+        return arenaSlot.worldName();
     }
 
     public void startGame(List<TWPlayer> twPlayers) {
@@ -221,15 +249,15 @@ public class Game {
     }
 
     private World requireArenaWorld(FileConfiguration config) {
-        String worldName = config.getString("worldName");
-        if (worldName == null) throw new IllegalArgumentException("Missing worldName field in " + arenaName + ".yml");
+        String worldName = arenaSlot.worldName();
         // The arena's world is normally loaded at plugin startup by ArenaWorlds,
         // but a player can still join before that succeeded (missing folder, bad
         // worldName). Failing here with a readable message beats building
         // Locations on a null world and NPE-ing mid-game.
         World arenaWorld = plugin.getServer().getWorld(worldName);
         if (arenaWorld == null) {
-            throw new IllegalArgumentException("Arena '" + arenaName + "' needs world '" + worldName
+            throw new IllegalArgumentException("Arena '" + arenaName + "' slot '" + arenaSlot.slotId()
+                    + "' needs world '" + worldName
                     + "', which is not loaded. Put that world folder next to the server jar"
                     + " (it must contain level.dat) and restart.");
         }

@@ -1,6 +1,7 @@
 package io.github.pako25.towerWars.Arena;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -41,38 +42,40 @@ public final class ArenaChunkKeeper {
         if (plugin == null || arenaNames == null || arenaNames.isEmpty()) return 0;
 
         int total = 0;
+        int slotCount = 0;
         for (String arenaName : arenaNames) {
-            int added = keepArenaLoaded(plugin, arenaName);
-            plugin.getLogger().info("Arena chunk tickets for '" + arenaName + "': " + added + " chunk(s)");
-            total += added;
+            List<ArenaSlot> slots = ArenaWorlds.slotsFor(plugin, arenaName);
+            FileConfiguration config;
+            try {
+                config = CustomConfig.getFileConfiguration(arenaName);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Arena '" + arenaName + "': cannot read config for chunk tickets: "
+                        + ex.getMessage());
+                continue;
+            }
+            if (config == null) {
+                plugin.getLogger().warning("Arena '" + arenaName + "': config not loaded, chunk tickets skipped.");
+                continue;
+            }
+            for (ArenaSlot slot : slots) {
+                int added = keepSlotLoaded(plugin, arenaName, slot, config);
+                plugin.getLogger().info("Arena chunk tickets for '" + arenaName + "' slot '"
+                        + slot.slotId() + "' (" + slot.worldName() + "): " + added + " chunk(s)");
+                total += added;
+                slotCount++;
+            }
         }
         plugin.getLogger().info("Arena chunk keeper: " + total + " chunk ticket(s) across "
-                + arenaNames.size() + " arena(s)");
+                + slotCount + " slot(s) in " + arenaNames.size() + " arena(s)");
         return total;
     }
 
-    private static int keepArenaLoaded(JavaPlugin plugin, String arenaName) {
-        FileConfiguration config;
-        try {
-            config = CustomConfig.getFileConfiguration(arenaName);
-        } catch (RuntimeException ex) {
-            plugin.getLogger().warning("Arena '" + arenaName + "': cannot read config for chunk tickets: "
-                    + ex.getMessage());
-            return 0;
-        }
-        if (config == null) {
-            plugin.getLogger().warning("Arena '" + arenaName + "': config not loaded, chunk tickets skipped.");
-            return 0;
-        }
-
-        String worldName = config.getString("worldName");
-        if (worldName == null || worldName.isEmpty()) {
-            plugin.getLogger().warning("Arena '" + arenaName + "': missing worldName, chunk tickets skipped.");
-            return 0;
-        }
+    private static int keepSlotLoaded(JavaPlugin plugin, String arenaName, ArenaSlot slot,
+                                      FileConfiguration config) {
+        String worldName = slot.worldName();
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            plugin.getLogger().warning("Arena '" + arenaName + "': world '" + worldName
+            plugin.getLogger().warning("Arena '" + arenaName + "' slot '" + slot.slotId() + "': world '" + worldName
                     + "' is not loaded, chunk tickets skipped.");
             return 0;
         }

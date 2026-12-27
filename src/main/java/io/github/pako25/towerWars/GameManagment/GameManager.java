@@ -1,7 +1,10 @@
 package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.Arena.Track;
+import io.github.pako25.towerWars.Arena.ArenaWorlds;
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
+import io.github.pako25.towerWars.domain.arena.ArenaSlotAllocator;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.session.SessionState;
@@ -21,7 +24,10 @@ public class GameManager {
     private static GameManager gameManager;
 
     private final List<NamedTextColor> allColors;
-    private final Map<String, Game> gameMap = new HashMap<>();
+    /** Running matches keyed by stable match id; arena templates may have several slots. */
+    private final Map<UUID, Game> gamesById = new HashMap<>();
+    /** Slot occupancy table (template + slot id -> match id), pure domain logic. */
+    private final ArenaSlotAllocator slotAllocator;
     private final List<String> allArenas;
     /**
      * Lobby queues keyed by {@code arena + "#" + mode} (see
@@ -43,7 +49,31 @@ public class GameManager {
         for (String arenaName : allArenas) {
             CustomConfig.setup(arenaName);
         }
+        List<ArenaSlot> configuredSlots = new ArrayList<>();
+        Set<String> usedWorlds = new HashSet<>();
+        for (String arenaName : allArenas) {
+            for (ArenaSlot slot : ArenaWorlds.slotsFor(plugin, arenaName)) {
+                if (!usedWorlds.add(slot.worldName().toLowerCase(Locale.ROOT))) {
+                    plugin.getLogger().warning("Arena '" + arenaName + "' slot '" + slot.slotId()
+                            + "' reuses world '" + slot.worldName() + "'; skipping this slot.");
+                    continue;
+                }
+                configuredSlots.add(slot);
+            }
+        }
+        this.slotAllocator = new ArenaSlotAllocator(configuredSlots);
         allColors = List.of(NamedTextColor.RED, NamedTextColor.BLUE, NamedTextColor.GREEN, NamedTextColor.YELLOW, NamedTextColor.GOLD, NamedTextColor.AQUA);
+    }
+
+    /** Slots configured for an arena template, in configuration order. */
+    public List<ArenaSlot> slotsFor(String arenaName) {
+        return slotAllocator.slotsFor(arenaName);
+    }
+
+    /** Legacy single-slot callers use the first configured slot. */
+    public ArenaSlot firstSlot(String arenaName) {
+        List<ArenaSlot> slots = slotAllocator.slotsFor(arenaName);
+        return slots.isEmpty() ? null : slots.get(0);
     }
 
     /** Wired once by the composition root after all instances exist. */
@@ -322,10 +352,30 @@ public class GameManager {
     private void startGame(String queueKey) {
         GameQueue q = queue.get(queueKey);
         if (q == null) return;
+        ArenaSlot slot = slotAllocator.allocate(q.getArenaName());
+        if (slot == null) {
+            plugin.getLogger().warning("Could not start a game in '" + q.getArenaName()
+                    + "': every configured arena slot is occupied or unavailable.");
+            q.cancelCountdown(false);
+            queue.remove(queueKey);
+            for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
+                twPlayer.clearBossBar();
+                try {
+                    twPlayer.abortGame();
+                } catch (RuntimeException abortFailure) {
+                    twPlayer.restoreSessionSnapshot();
+                }
+                if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
+                }
+            }
+            return;
+        }
         Game game = null;
         try {
-            game = new Game(q.getPlayers(), q.getArenaName(), q.getMode(), q.getTeamSize(), this);
-            gameMap.put(q.getArenaName(), game);
+            game = new Game(q.getPlayers(), q.getArenaName(), slot, q.getMode(), q.getTeamSize(), this);
+            slotAllocator.assign(slot, game.getMatchId());
+            gamesById.put(game.getMatchId(), game);
             q.cancelCountdown(false);
             if (signManager != null) signManager.updateSigns();
         } catch (Exception e) {
@@ -341,7 +391,8 @@ public class GameManager {
                 } catch (RuntimeException cancelFailure) {
                     plugin.getLogger().severe("Could not cancel failed game in '" + q.getArenaName() + "': " + cancelFailure);
                 }
-                gameMap.remove(q.getArenaName(), game);
+                gamesById.remove(game.getMatchId(), game);
+                slotAllocator.release(slot, game.getMatchId());
             }
             q.cancelCountdown(false);
             for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
@@ -405,28 +456,36 @@ public class GameManager {
     }
 
     public void gameEnd(String arenaName) {
-        gameMap.remove(arenaName);
-        if (signManager != null) signManager.updateSigns();
+        for (Game game : getGamesForArena(arenaName)) {
+            gameEnd(game);
+        }
     }
 
     /**
-     * Expected-value removal: only clears the arena entry when it still points
-     * at this exact game, so a late cleanup from an aborted match cannot evict
-     * a newer match that already took over the arena.
+     * Expected-value removal: only clears the match entry and frees its slot
+     * when both still belong to this exact game, so a late cleanup from an
+     * aborted match cannot evict a newer match that took over the slot.
      */
     public void gameEnd(String arenaName, Game expected) {
-        if (gameMap.remove(arenaName, expected)) {
+        gameEnd(expected);
+    }
+
+    public void gameEnd(Game expected) {
+        if (expected == null) return;
+        boolean removedMatch = gamesById.remove(expected.getMatchId(), expected);
+        boolean releasedSlot = slotAllocator.release(expected.getArenaSlot(), expected.getMatchId());
+        if (removedMatch || releasedSlot) {
             if (signManager != null) signManager.updateSigns();
         }
     }
 
     public boolean isArenaFree(String arenaName) {
-        return !gameMap.containsKey(arenaName) && !editingArenas.contains(arenaName);
+        return !editingArenas.contains(arenaName) && slotAllocator.isFree(arenaName);
     }
 
     /** Registers an arena as editor-owned so no match can start there. */
     public boolean beginEditing(String arenaName) {
-        if (gameMap.containsKey(arenaName)) return false;
+        if (!getGamesForArena(arenaName).isEmpty()) return false;
         return editingArenas.add(arenaName);
     }
 
@@ -440,12 +499,31 @@ public class GameManager {
 
     /** Snapshot of all running games (used by the optional map-event scheduler). */
     public List<Game> getGames() {
-        return new ArrayList<>(gameMap.values());
+        return new ArrayList<>(gamesById.values());
     }
 
-    /** Running game in this arena, or null when the arena is not in use. */
+    /** Running match with this id, or null. */
+    public Game getGame(UUID matchId) {
+        return matchId == null ? null : gamesById.get(matchId);
+    }
+
+    /** All running matches of one arena template (one per occupied slot). */
+    public List<Game> getGamesForArena(String arenaName) {
+        List<Game> result = new ArrayList<>();
+        for (Game game : gamesById.values()) {
+            if (game.getArenaName().equals(arenaName)) result.add(game);
+        }
+        return result;
+    }
+
+    /**
+     * Legacy command view: first running match in this arena template, or null
+     * when no slot is occupied. Multi-slot callers should use
+     * {@link #getGamesForArena(String)} or {@link #getGame(UUID)}.
+     */
     public Game getGame(String arenaName) {
-        return gameMap.get(arenaName);
+        List<Game> games = getGamesForArena(arenaName);
+        return games.isEmpty() ? null : games.get(0);
     }
 
     public List<NamedTextColor> getAllColors() {
@@ -474,12 +552,13 @@ public class GameManager {
             gameQueue.cancelAndClear();
         }
         queue.clear();
-        // Copy: cancelGame() -> gameEnd() removes the arena from gameMap, which
+        // Copy: cancelGame() -> gameEnd() removes the match from gamesById, which
         // would throw ConcurrentModificationException while iterating values().
-        for (Game game : new ArrayList<>(gameMap.values())) {
+        for (Game game : new ArrayList<>(gamesById.values())) {
             game.cancelGame();
         }
-        gameMap.clear();
+        gamesById.clear();
+        slotAllocator.clear();
         if (signManager != null) signManager.updateSigns();
     }
 

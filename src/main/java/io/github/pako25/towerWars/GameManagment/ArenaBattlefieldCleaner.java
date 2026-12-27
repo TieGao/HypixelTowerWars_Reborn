@@ -1,6 +1,8 @@
 package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.Arena.ArenaWorlds;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -44,16 +46,17 @@ public final class ArenaBattlefieldCleaner {
         for (String arenaName : gameManager.getAllArenas()) {
             try {
                 FileConfiguration cfg = CustomConfig.getFileConfiguration(arenaName);
-                String worldName = cfg.getString("worldName");
-                if (worldName == null) continue;
-                World world = plugin.getServer().getWorld(worldName);
-                if (world == null) continue;
-                List<Location> centers = readTrackSpawns(cfg, world);
-                if (centers.isEmpty()) continue;
-                int n = cleanupNear(plugin, world, centers, arenaName);
-                plugin.getLogger().info("Startup battlefield sweep for '" + arenaName
-                        + "' removed " + n + " stale battle entities.");
-                removed += n;
+                for (ArenaSlot slot : ArenaWorlds.slotsFor(plugin, arenaName)) {
+                    World world = plugin.getServer().getWorld(slot.worldName());
+                    if (world == null) continue;
+                    List<Location> centers = readTrackSpawns(cfg, world);
+                    if (centers.isEmpty()) continue;
+                    int n = cleanupNear(plugin, world, centers, arenaName);
+                    plugin.getLogger().info("Startup battlefield sweep for '" + arenaName
+                            + "' slot '" + slot.slotId() + "' (" + slot.worldName() + ") removed "
+                            + n + " stale battle entities.");
+                    removed += n;
+                }
             } catch (RuntimeException ex) {
                 plugin.getLogger().warning("Startup battlefield sweep failed for '"
                         + arenaName + "': " + ex);

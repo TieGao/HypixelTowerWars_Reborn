@@ -68,6 +68,24 @@ These files include mostly raw data that is parsed in the plugin. Modifying it w
 ### Arena world
 The arena world is the world in which all tracks will be located. You cannot set track spawns, bounds or path waypoints in any other world.
 It must be set first since it's the basis for track spawns.
+
+### Multiple slots (same template, concurrent matches)
+By default an arena file has one playable slot: `worldName` is the world and the slot id equals the arena file name. To let two matches of the same template run at the same time, add a `slots` list and give each slot its own world copy:
+
+```yaml
+worldName: Battlehold          # legacy fallback, still required by the editor
+slots:
+  - id: main
+    worldName: Battlehold
+  - id: copy
+    worldName: Battlehold_copy
+```
+
+- Slot ids must be unique inside the arena file; world names must be unique across all configured slots.
+- Every world in `slots` is loaded at startup and receives its own chunk tickets.
+- A queue still targets the arena template; when a match starts, the first free slot is leased. The slot is released only by the match that owns it.
+- Copy the world folder **before** the server starts it; do not point two slots at the same world.
+- Paper 26.x may move additional worlds into `<main-world>/dimensions/minecraft/<lowercase>/` after the first boot; the loader accepts both layouts.
   
 ### Track spawns
 - Each track spawn belongs to a specific track. A track has its own bounds and path waypoints. 

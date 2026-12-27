@@ -1,6 +1,8 @@
 package io.github.pako25.towerWars.Arena;
 
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
+import io.github.pako25.towerWars.domain.arena.ArenaSlotCatalog;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
@@ -41,19 +43,9 @@ public final class ArenaWorlds {
     public static List<String> loadForArenas(org.bukkit.plugin.Plugin plugin, List<String> arenas) {
         Set<String> wanted = new LinkedHashSet<>();
         for (String arenaName : arenas) {
-            String worldName = null;
-            try {
-                FileConfiguration cfg = CustomConfig.getFileConfiguration(arenaName);
-                if (cfg != null) worldName = cfg.getString("worldName");
-            } catch (RuntimeException ex) {
-                plugin.getLogger().warning("Arena '" + arenaName + "' could not be read while resolving its world: "
-                        + ex.getMessage());
+            for (ArenaSlot slot : slotsFor(plugin, arenaName)) {
+                wanted.add(slot.worldName());
             }
-            if (worldName == null || worldName.isEmpty()) {
-                plugin.getLogger().warning("Arena '" + arenaName + "' has no worldName; skipping world load.");
-                continue;
-            }
-            wanted.add(worldName);
         }
 
         List<String> loaded = new ArrayList<>();
@@ -67,6 +59,32 @@ public final class ArenaWorlds {
             }
         }
         return loaded;
+    }
+
+    /**
+     * Resolves the configured slots of one arena template. A legacy arena
+     * without {@code slots:} gets exactly one slot (id = template name, world =
+     * {@code worldName}); a malformed explicit section falls back to that
+     * single slot after a warning so the server still starts.
+     */
+    public static List<ArenaSlot> slotsFor(org.bukkit.plugin.Plugin plugin, String arenaName) {
+        String fallbackWorldName = null;
+        try {
+            FileConfiguration cfg = CustomConfig.getFileConfiguration(arenaName);
+            if (cfg == null) {
+                plugin.getLogger().warning("Arena '" + arenaName + "' has no config; skipping slot resolution.");
+                return List.of();
+            }
+            fallbackWorldName = cfg.getString("worldName");
+            return ArenaSlotCatalog.resolve(arenaName, fallbackWorldName, cfg.getList("slots"));
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Arena '" + arenaName + "' has invalid world/slots config: "
+                    + ex.getMessage());
+            if (fallbackWorldName != null && !fallbackWorldName.isBlank()) {
+                return List.of(new ArenaSlot(arenaName, arenaName, fallbackWorldName));
+            }
+            return List.of();
+        }
     }
 
     private static World loadOrReport(org.bukkit.plugin.Plugin plugin, String worldName) {
