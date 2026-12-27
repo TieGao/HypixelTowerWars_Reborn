@@ -1,6 +1,7 @@
 package io.github.pako25.towerWars.infrastructure.navigation;
 
 import io.github.pako25.towerWars.Arena.TWMob;
+import io.github.pako25.towerWars.application.navigation.NavigationResumeRules;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.pathfinder.Node;
@@ -68,9 +69,11 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
     }
 
     /**
-     * Resumes navigation from the waypoint nearest to the mob's current
-     * position. If that waypoint cannot be reached, tries each following
-     * waypoint in order; when none is reachable falls back to a full
+     * Resumes navigation from the waypoint after the one nearest to the mob's
+     * current position. Starting at the nearest waypoint can give vanilla
+     * navigation a sub-block goal that it finishes immediately, trapping the
+     * mob in a retry loop. If the next waypoint cannot be reached, tries each
+     * following waypoint in order; when none is reachable falls back to a full
      * startNavigation() from the beginning.
      *
      * @return the index the resumed path was built from, or -1 if the fallback
@@ -83,7 +86,8 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
         }
 
         int nearestIndex = getNearestWaypointIndex();
-        for (int index = nearestIndex; index < path.size(); index++) {
+        int startIndex = NavigationResumeRules.nextResumeIndex(nearestIndex, path.size());
+        for (int index = startIndex; index < path.size(); index++) {
             if (moveToWaypoint(index)) {
                 return index;
             }
