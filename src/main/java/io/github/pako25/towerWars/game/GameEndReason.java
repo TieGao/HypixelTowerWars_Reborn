@@ -8,6 +8,11 @@ package io.github.pako25.towerWars.game;
  * shutdowns, admin aborts, failed starts and internal errors are unranked:
  * every player is released, but no result is written to the database and no
  * victory/defeat title is shown.</p>
+ *
+ * <p>A multi-round match that completes its configured rounds (or ends because
+ * no lane is left) also reports {@link #LAST_LANE_STANDING}, because its final
+ * round is decided the same way; the champion is carried separately in the
+ * match result's winner lane/player ids.</p>
  */
 public enum GameEndReason {
     LAST_LANE_STANDING(true, true),

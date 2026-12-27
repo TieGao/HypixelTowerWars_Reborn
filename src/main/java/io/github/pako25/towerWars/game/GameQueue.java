@@ -83,7 +83,7 @@ public class GameQueue {
             throw new IllegalArgumentException("Missing 'trackSpawns' section in " + arenaName + ".yml");
         lanes = spawnsRaw.size();
         modeDefinition = GameModeDefinition.builtin(this.mode, Settings.getInt("teams.team_size"),
-                lanes, Rulesets.current());
+                lanes, Settings.getInt("game.rounds"), Rulesets.current());
         teamSize = modeDefinition.teamSize();
         maxPlayers = lanes * teamSize;
         minPlayers = TeamRules.minPlayers(this.mode,

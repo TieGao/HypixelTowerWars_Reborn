@@ -294,6 +294,12 @@ public class TWPlayer implements SessionParticipant {
      */
     public SummonResult summonMobResult(MobType mobType, int cost, int income, boolean playSound) {
         if (state != SessionState.PLAYING || track == null || game == null) return SummonResult.NOT_IN_GAME;
+        if (!track.isAlive()) {
+            // Multi-round elimination: the player is still in the match waiting
+            // for the next round, but may not send monsters until revived.
+            player.sendMessage(Lang.c(player, "track.dead"));
+            return SummonResult.NOT_IN_GAME;
+        }
         if (game.isSummonProtected()) {
             player.sendMessage(Lang.c(player, "game.summon_protection", game.getSummonProtectionSecondsLeft()));
             return SummonResult.PROTECTED;
@@ -334,6 +340,10 @@ public class TWPlayer implements SessionParticipant {
 
     public boolean placeTower(TowerType towerType, int level, int prestige, Component towerName) {
         if (state != SessionState.PLAYING || track == null) return false;
+        if (!track.isAlive()) {
+            player.sendMessage(Lang.c(player, "track.dead"));
+            return false;
+        }
         int cost = Tower.getTowerBuyCost(towerType, level, prestige);
         Location location = placeTowerClickLocation;
         if (location == null) return false;
@@ -451,6 +461,41 @@ public class TWPlayer implements SessionParticipant {
         // the skill item (a BLAZE_ROD identified by the tw_item PDC tag).
         skillManager.onGameStart(this);
         GameSounds.play(player, SoundCue.GAME_START);
+    }
+
+    /**
+     * Restores the in-arena player state at the start of the next round of a
+     * multi-round match.
+     *
+     * <p>This deliberately does NOT end the session: state stays
+     * {@link SessionState#PLAYING}, and the track/team/team-economy references,
+     * the player's session snapshot, inventory (tower/summon/upgrade/skill
+     * items), selected skill and shared resources are all preserved. Only the
+     * round-scoped physical state is restored: teleport to the lane spawn,
+     * adventure mode + flight, full health/hunger/saturation, no fire/fall
+     * damage. Offline reconnect-grace members are skipped here; their normal
+     * {@link #restoreAfterReconnect(Player)} path handles the same state.</p>
+     */
+    public void beginNextRound(Track expectedTrack) {
+        if (state != SessionState.PLAYING || track == null || game == null || track != expectedTrack) return;
+        if (!player.isOnline()) return;
+        // A player still on the death screen is restored by PlayerDeathListener
+        // on respawn; touching health/teleport now would race the respawn.
+        if (player.isDead()) return;
+        player.closeInventory();
+        Location spawn = track.getPlayerSpawn() != null
+                ? track.getPlayerSpawn().clone()
+                : track.getTrackSpawn().clone().add(0, 2, 0);
+        player.teleport(spawn);
+        player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(true);
+        player.setFlying(true);
+        player.setInvulnerable(true);
+        player.setFireTicks(0);
+        player.setFallDistance(0F);
+        player.setHealth(20.0);
+        player.setFoodLevel(20);
+        player.setSaturation(20F);
     }
 
     public void gameEnd(boolean lost) {
@@ -1050,7 +1095,7 @@ public class TWPlayer implements SessionParticipant {
         int maxPerTick = Settings.getInt("stock.refill_max_per_tick");
         int amount = perSecond
                 + (game.getTickCounter() / (speedupEverySeconds * 4))
-                + game.getEliminations() * eliminationBonus;
+                + game.getRoundEliminations() * eliminationBonus;
         amount = Math.min(amount, maxPerTick);
         if (usesSharedStock()) {
             if (team != null) team.addStock(amount, cap);

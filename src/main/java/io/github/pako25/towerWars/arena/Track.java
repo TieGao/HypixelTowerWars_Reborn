@@ -10,6 +10,7 @@ import io.github.pako25.towerWars.game.Game;
 import io.github.pako25.towerWars.player.Sidebar;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.domain.mode.RoundResetRules;
 import io.github.pako25.towerWars.domain.mode.StealLifeCompensationRules;
 import io.github.pako25.towerWars.tower.Tower;
 import io.github.pako25.towerWars.tower.TowerType;
@@ -60,8 +61,16 @@ public class Track {
     private final NamedTextColor color;
     /** Which config section this lane's paths came from: shared or perLane[index]. */
     private String pathSource = "unknown";
-    private int lives = Settings.getInt("game.lives");
+    private int lives = RoundResetRules.initialLives(Settings.getInt("game.lives"));
+    /** True while this lane can still tick, place towers and win the round. */
     private boolean alive = true;
+    /**
+     * True once every member still attached to this lane has had its session
+     * settled exactly once (gameEnd / enterSpectator / abortGame). Multi-round
+     * round eliminations deliberately leave this false so players stay in the
+     * match and can be revived for the next round.
+     */
+    private boolean membersSettled = false;
     /** Full-price tower sales already used by this lane this game. */
     private int fullPriceSalesUsed = 0;
     /** Round-robin cursor for lanes with more than one path (Imperial). */
@@ -351,6 +360,7 @@ public class Track {
     }
 
     private void tickMobs() {
+        int epochAtStart = game.getRoundEpoch();
         // Snapshot first: mob.tick() can reach the lane exit, which calls
         // loseLive() -> closeTrack(); closeTrack() calls gameEnd() on every
         // active mob and clears the set. Iterating the live set here would
@@ -361,6 +371,10 @@ public class Track {
         }
         boolean fullSecond = game.getTickCounter() % 4 == 0;
         for (TWMob mob : snapshot) {
+            // A multi-round reset revives this lane and clears the old mobs
+            // mid-loop; the remaining snapshot mobs belong to the previous
+            // round and must not take lives from the freshly reset lane.
+            if (!alive || game.getRoundEpoch() != epochAtStart) break;
             mob.tick(fullSecond);
         }
         synchronized (activeMobs) {
@@ -500,21 +514,23 @@ public class Track {
 
     /**
      * Aborts this lane without win/loss accounting. Used when a match failed
-     * to start or hit an internal error: every member is released and all
-     * battlefield entities are removed, but no stats or result title are
-     * written.
+     * to start or hit an internal error: every member whose session was not
+     * settled yet is released and all battlefield entities are removed, but no
+     * stats or result title are written.
+     *
+     * <p>Also settles lanes that were only eliminated for the current round in
+     * a multi-round match (alive=false but players still attached).</p>
      */
     public void abort() {
-        if (!alive) {
-            cleanupBattlefield();
-            return;
-        }
         alive = false;
-        for (TWPlayer member : new ArrayList<>(members)) {
-            try {
-                member.abortGame();
-            } catch (RuntimeException ex) {
-                plugin.getLogger().warning("Player abort cleanup failed in '" + arenaName + "': " + ex);
+        if (!membersSettled) {
+            membersSettled = true;
+            for (TWPlayer member : new ArrayList<>(members)) {
+                try {
+                    member.abortGame();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Player abort cleanup failed in '" + arenaName + "': " + ex);
+                }
             }
         }
         cleanupBattlefield();
@@ -522,15 +538,16 @@ public class Track {
 
     public void tickTrack() {
         if (!alive) return;
+        int epochAtStart = game.getRoundEpoch();
         synchronized (activeMobs) {
             activeMobs.addAll(mobQueue.tick());
         }
         tickMobs();
         // tickMobs() can close this lane (the last mob just reached the exit).
-        // Everything below assumes a live track and a non-null TWPlayer.game;
-        // continuing would run tower attacks and increaseStock() after gameEnd
-        // nulled the player's game reference.
-        if (!alive) return;
+        // In a multi-round match that may also reset and revive it for the next
+        // round within the same tick; everything below assumes the same round
+        // and a live lane, so stop when the round changed or the lane died.
+        if (!alive || game.getRoundEpoch() != epochAtStart) return;
         boolean noMobs = activeMobs.isEmpty();
         for (Map.Entry<io.github.pako25.towerWars.domain.ownership.BlockKey, Tower> entry : placedTowers.entrySet()) {
             Tower tower = entry.getValue();
@@ -644,22 +661,45 @@ public class Track {
     }
 
     /**
-     * Closes this lane and ends the match for its members.
+     * Closes this lane for the current round/match. Which of the three exit
+     * paths runs depends on the match state:
      *
-     * <p>When the match keeps running without this lane, the members become
-     * spectators (see {@link Game#shouldSpectateAfterElimination(Track)}) and
-     * wait in spectator mode until the game ends or they leave. The final
-     * elimination / stalemate paths still return everyone to the lobby
-     * immediately.</p>
+     * <ol>
+     *   <li><b>Round elimination</b> (multi-round, {@code forfeitingPlayer == null}):
+     *       the lane is out of this round only. The track stays in the match's
+     *       track list with {@code alive=false} and its members stay in the
+     *       match - no lobby return, no spectator mode, no snapshot restore.
+     *       {@link Game#trackDied(Track, boolean)} records the round and either
+     *       revives every remaining lane for the next round or settles the
+     *       whole match (crowning the champion by round wins).</li>
+     *   <li><b>Forfeit</b> ({@code forfeitingPlayer != null}): the lane leaves
+     *       the match for good. The forfeiting player returns to the lobby with
+     *       a loss; a lane that was already out of the current round is removed
+     *       from the match instead of being revived next round.</li>
+     *   <li><b>Legacy teardown / win</b>: single-round elimination (original
+     *       spectator behaviour), the single-round last-lane-standing winner,
+     *       and bulk teardown via timeout / admin abort keep the original
+     *       settlement path.</li>
+     * </ol>
      *
      * @param forfeitingPlayer a player who already chose to leave
-     *                        ({@code /towerwars leave} or disconnect) and must
-     *                        therefore go back to the lobby instead of
-     *                        becoming a spectator; null for normal elimination
+     *                        ({@code /towerwars leave} or expired reconnect
+     *                        grace) and must therefore go back to the lobby
+     *                        instead of becoming a spectator; null for normal
+     *                        elimination
      */
     public void closeTrack(TWPlayer forfeitingPlayer) {
-        if (!alive) return;
+        if (!alive) {
+            // A lane eliminated for the current round keeps its players in the
+            // match; only an explicit forfeit removes it for good.
+            if (forfeitingPlayer != null) forfeitRetiredLane();
+            return;
+        }
         boolean lost = lives < 1;
+        // Multi-round normal elimination: keep the track and its members in the
+        // match so the next round can revive them (or the match can settle them).
+        boolean roundElimination = lost && forfeitingPlayer == null
+                && !membersSettled && game.isRoundResetActive();
         // Mark the lane dead before notifying Game, so a re-entrant
         // gameEnd()/closeTrack() (for example when this was the last lane)
         // cannot clean the same battlefield twice or abort halfway through.
@@ -670,6 +710,13 @@ public class Track {
                     if (!member.isOnline()) continue;
                     member.getPlayer().sendMessage(Lang.c(member.getPlayer(), "teams.team_eliminated"));
                 }
+            }
+            if (roundElimination) {
+                // Failures bubble to Game.tickGame(), which tears the whole
+                // match down as INTERNAL_ERROR instead of leaving an unresolved
+                // round behind.
+                game.trackDied(this, true);
+                return;
             }
             // Decide once for the whole lane (a team shares its lives): while
             // at least two other lanes remain alive the match goes on and the
@@ -691,9 +738,10 @@ public class Track {
                             + arenaName + "': " + ex);
                 }
             }
+            membersSettled = true;
             if (lost) {
                 try {
-                    game.trackDied(this);
+                    game.trackDied(this, false);
                 } catch (RuntimeException ex) {
                     // Still tear the battlefield down below; otherwise the
                     // arena stays occupied and the next match inherits mobs,
@@ -705,6 +753,82 @@ public class Track {
         } finally {
             cleanupBattlefield();
         }
+    }
+
+    /**
+     * A lane already eliminated for the current round loses its last/only
+     * member to a voluntary leave or an expired reconnect grace: settle the
+     * member and remove the lane from the match for good (it must not be
+     * revived next round). The round's alive count is unchanged, so this can
+     * never end the round.
+     */
+    private void forfeitRetiredLane() {
+        settleRemainingMembers(true);
+        game.forgetRetiredTrack(this);
+        cleanupBattlefield();
+    }
+
+    /**
+     * Final match teardown for a multi-round match: settles every member still
+     * attached to this lane as a winner (champion lane) or loser and cleans the
+     * battlefield. Safe for lanes already eliminated for the current round.
+     */
+    public void finishMatch(boolean won) {
+        alive = false;
+        settleRemainingMembers(!won);
+        cleanupBattlefield();
+    }
+
+    /** Settles all still-attached members exactly once through {@link TWPlayer#gameEnd(boolean)}. */
+    private void settleRemainingMembers(boolean lost) {
+        if (membersSettled) return;
+        membersSettled = true;
+        for (TWPlayer member : new ArrayList<>(members)) {
+            try {
+                member.gameEnd(lost);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Player match-end cleanup failed in '"
+                        + arenaName + "': " + ex);
+            }
+        }
+    }
+
+    /**
+     * Resets round-scoped state for the next round of a multi-round match.
+     *
+     * <p><b>Cleared:</b> monsters (active + queued + kill displays), towers,
+     * power creep and per-track summon counters ({@code MobStates}), skill
+     * effects and the path cursor. <b>Restored:</b> initial lives, the alive
+     * flag and the in-arena spawn state of every online member.
+     * <b>Preserved:</b> team membership, {@link #teamState} (gold, income,
+     * shared stock), personal stock, inventory, skill, the full-price sale
+     * counter (per match) and the player's session (still PLAYING).</p>
+     */
+    public void resetForNextRound(int initialLives) {
+        // Clear while marked dead so tower teardown can never refund gold into
+        // the preserved team economy.
+        alive = false;
+        cleanupBattlefield();
+        mobStates.reset();
+        nextPathIndex = 0;
+        lives = Math.max(1, initialLives);
+        alive = true;
+        TWPlayer skillOwner = members.isEmpty() ? null : members.get(0);
+        if (skillOwner != null && skillOwner.getSkillManager() != null) {
+            try {
+                skillOwner.getSkillManager().onRoundReset(this);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Skill round reset failed in '" + arenaName + "': " + ex);
+            }
+        }
+        for (TWPlayer member : new ArrayList<>(members)) {
+            try {
+                member.beginNextRound(this);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Player round reset failed in '" + arenaName + "': " + ex);
+            }
+        }
+        updateSidebar();
     }
 
     private void cleanupBattlefield() {

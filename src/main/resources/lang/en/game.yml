@@ -18,6 +18,16 @@ game.won: "&6You won!"
 game.left_forfeit: "You left the game and therefore forfeited the battle."
 game.server_error: "&cServer error occurred, try another arena."
 
+# --- Multi-round matches (game.rounds > 1) ----------------------------------
+# {0} = current round number, {1} = total rounds.
+game.round_started: "&6Round {0}/{1} started!"
+# {0} = round number that just ended, {1} = coloured lane name of the round winner.
+game.round_ended: "&eRound {0} is over. {1}&e wins the round!"
+# {0} = per-lane round-win score line (lane names and wins already formatted).
+game.round_score: "&7Round wins: {0}"
+# {0} = coloured lane name of the champion, {1} = number of round wins.
+game.round_champion: "&6{0}&6 is the match champion with {1} round win(s)!"
+
 # --- Queue ------------------------------------------------------------------
 queue.arena_unavailable: "This arena is unavailable."
 queue.already_in_queue: "You are already in a queue!"

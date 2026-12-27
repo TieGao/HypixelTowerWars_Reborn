@@ -11,11 +11,14 @@ import java.util.UUID;
 /**
  * Fired after a lane loses its last life during a running match.
  *
- * <p>Fired after the lane is marked dead and removed from the match, and before
- * a resulting {@code TowerWarsGameEndEvent} when this was the last lane
- * standing. Lanes torn down only because the whole match is ending (timeout,
- * server shutdown, admin abort, internal error, failed start) do not fire this
- * event. This is a notification event and cannot be cancelled.</p>
+ * <p>Fired after the lane is marked dead, and before a resulting
+ * {@code TowerWarsGameEndEvent} when this was the last lane standing. In a
+ * single-round match the lane is removed from the match; in a multi-round match
+ * the lane is only out of the current round and its players stay in the match
+ * to be revived for the next round (until the whole match ends). Lanes torn
+ * down only because the whole match is ending (timeout, server shutdown, admin
+ * abort, internal error, failed start) do not fire this event. This is a
+ * notification event and cannot be cancelled.</p>
  */
 public final class TowerWarsLaneEliminatedEvent extends Event {
 

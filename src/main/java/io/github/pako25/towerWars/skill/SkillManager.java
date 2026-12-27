@@ -222,6 +222,23 @@ public final class SkillManager implements Listener {
         }
         if (contexts != null) behaviors.cleanupAll(registry, contexts, "game_end");
     }
+    /**
+     * Clears round-scoped skill effects for one lane between rounds of a
+     * multi-round match. Towers and monsters are reset separately by the lane;
+     * here only the track-keyed skill entities (portals, fireballs, overcharge
+     * buffs) are removed and the lane's members get their skill cooldown back
+     * for the new round. The selected skill and player session are preserved.
+     */
+    public void onRoundReset(Track track) {
+        if (track == null) return;
+        if (fireballs != null) fireballs.removeForTrack(track);
+        if (portals != null) portals.removeForTrack(track);
+        if (overcharges != null) overcharges.clearForTrack(track);
+        for (TWPlayer member : track.getMembers()) {
+            if (member != null) member.resetSkillCooldown();
+        }
+    }
+
     public void onPlayerLeave(TWPlayer twPlayer) {
         if (twPlayer == null) return;
         clearPerPlayerState(twPlayer);
@@ -295,6 +312,12 @@ public final class SkillManager implements Listener {
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInGame() || twPlayer.getTrack() == null || twPlayer.getGame() == null) {
             feedback.sendThrottled(player, "skill.not_in_game");
+            return;
+        }
+        if (!twPlayer.getTrack().isAlive()) {
+            // Eliminated for the current round in a multi-round match: the
+            // player stays in the arena but cannot cast until the round resets.
+            feedback.sendThrottled(player, "track.dead");
             return;
         }
         if (!player.hasPermission("towerwars.skill")) {

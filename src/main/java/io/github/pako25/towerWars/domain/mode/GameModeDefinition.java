@@ -37,10 +37,25 @@ public record GameModeDefinition(String id,
 
     public static GameModeDefinition builtin(TeamMode mode, int configuredTeamSize, int lanes,
                                               RulesetPolicy rulesetPolicy) {
+        return builtin(mode, configuredTeamSize, lanes, 1, rulesetPolicy);
+    }
+
+    /**
+     * Built-in composition with an explicit round count. {@code rounds <= 1}
+     * keeps the original {@link SingleRoundPolicy}; {@code rounds > 1} plays
+     * exactly that many rounds via {@link FixedRoundsPolicy}. The configured
+     * {@code settings.yml -> game.rounds} value is validated to 1..9 before it
+     * reaches this factory.
+     */
+    public static GameModeDefinition builtin(TeamMode mode, int configuredTeamSize, int lanes,
+                                              int rounds, RulesetPolicy rulesetPolicy) {
         TeamMode resolved = mode == null ? TeamMode.SOLO : mode;
         int effectiveTeamSize = resolved == TeamMode.TEAM
                 ? TeamRules.effectiveTeamSize(configuredTeamSize) : 1;
         String id = resolved.key() + "_" + effectiveTeamSize + "x" + Math.max(0, lanes);
+        RoundPolicy roundPolicy = rounds > 1
+                ? new FixedRoundsPolicy(rounds)
+                : SingleRoundPolicy.INSTANCE;
         return new GameModeDefinition(
                 id,
                 resolved,
@@ -49,7 +64,7 @@ public record GameModeDefinition(String id,
                 new TeamQueuePolicy(resolved, effectiveTeamSize),
                 new TeamModeAllocator(resolved, effectiveTeamSize),
                 LastLaneStandingCondition.INSTANCE,
-                SingleRoundPolicy.INSTANCE,
+                roundPolicy,
                 rulesetPolicy == null ? ConfigurableRuleset.official04() : rulesetPolicy);
     }
 

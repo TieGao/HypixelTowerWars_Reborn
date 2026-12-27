@@ -296,10 +296,20 @@ class ConfigArchiveTest {
     void bundledSettingsSchemaUsesGuardsAndExcludesVersionKey() {
         ConfigSchema schema = ConfigSchemas.settings();
         assertFalse(schema.paths().isEmpty());
-        assertEquals(51, schema.paths().size());
+        assertEquals(52, schema.paths().size());
         assertFalse(schema.paths().contains(ConfigVersion.KEY));
         assertNotNull(schema.field("game.lives"));
         assertEquals(EffectPolicy.NEXT_GAME, schema.effectPolicy("game.lives"));
+        assertNotNull(schema.field("game.rounds"));
+        assertEquals(EffectPolicy.NEXT_GAME, schema.effectPolicy("game.rounds"));
+        assertEquals(1, schema.defaultValue("game.rounds"));
+        assertNotNull(schema.validateValue("game.rounds", 0));
+        assertNotNull(schema.validateValue("game.rounds", 10));
+        assertNotNull(schema.validateValue("game.rounds", -1));
+        assertNotNull(schema.validateValue("game.rounds", 1.5));
+        assertNull(schema.validateValue("game.rounds", 1));
+        assertNull(schema.validateValue("game.rounds", 3));
+        assertNull(schema.validateValue("game.rounds", 9));
         assertEquals("reserved-key", schema.validateValue(ConfigVersion.KEY, 1));
         assertNotNull(schema.validateValue("game.lives", 0));
         assertNull(schema.validateValue("game.lives", 30));

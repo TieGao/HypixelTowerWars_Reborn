@@ -83,6 +83,17 @@ class SettingGuardsTest {
     }
 
     @Test
+    void matchRoundsMustStayBetweenOneAndNine() {
+        assertEquals("integer between 1 and 9", SettingGuards.violation("game.rounds", 0));
+        assertEquals("integer between 1 and 9", SettingGuards.violation("game.rounds", 10));
+        assertEquals("integer between 1 and 9", SettingGuards.violation("game.rounds", 1.5));
+        assertNull(SettingGuards.violation("game.rounds", 1));
+        assertNull(SettingGuards.violation("game.rounds", 3));
+        assertNull(SettingGuards.violation("game.rounds", 9));
+        assertEquals("integer between 1 and 9", SettingGuards.describe("game.rounds"));
+    }
+
+    @Test
     void maxEvolutionHasAnUpperBoundSoTheLoopCannotBeUnbounded() {
         assertEquals("integer between 0 and 1000",
                 SettingGuards.violation("mob_evolution.max_evolution", 1001));

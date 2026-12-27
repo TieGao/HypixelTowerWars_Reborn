@@ -76,7 +76,7 @@ class ConfigurationYamlContractTest {
             assertTrue(settings.containsKey(section), "settings.yml is missing section '" + section + "'");
         }
         Map<String, Object> game = YamlTestSupport.asMap(settings.get("game"), "settings.game");
-        for (String key : List.of("income_period_seconds", "lives", "starting_gold", "starting_income")) {
+        for (String key : List.of("income_period_seconds", "lives", "rounds", "starting_gold", "starting_income")) {
             assertTrue(game.containsKey(key), "settings.game is missing '" + key + "'");
         }
     }
