@@ -2,6 +2,7 @@ package io.github.pako25.towerWars.Arena;
 
 import org.bukkit.entity.Mob;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityCombustEvent;
 
@@ -33,7 +34,7 @@ public class AntiFire implements Listener {
         protectedMobs.remove(mob.getUniqueId());
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onCombust(EntityCombustEvent event) {
         if (protectedMobs.contains(event.getEntity().getUniqueId())) {
             event.setCancelled(true);

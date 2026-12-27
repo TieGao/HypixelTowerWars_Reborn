@@ -3,10 +3,16 @@ package io.github.pako25.towerWars.application.match;
 import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.GameManagment.GameQueue;
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.api.GameMode;
+import io.github.pako25.towerWars.api.event.TowerWarsPlayerJoinQueueEvent;
+import io.github.pako25.towerWars.application.api.ApiSnapshots;
+import io.github.pako25.towerWars.application.event.GameEvents;
+import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.match.JoinOutcome;
 import io.github.pako25.towerWars.domain.match.JoinResult;
 import io.github.pako25.towerWars.domain.match.JoinSource;
 import io.github.pako25.towerWars.team.TeamMode;
+import io.github.pako25.towerWars.team.TeamRules;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +88,26 @@ public final class MatchService {
                 leader.getPlayer()::hasPermission,
                 idleFlags);
         if (!outcome.isSuccess()) return outcome;
+
+        // Cancellable API event: fired after every gate passed and before any
+        // queue entry, snapshot or lobby state is touched. For a party join the
+        // event is fired for every member up front, so cancelling one member
+        // rejects the batch atomically without queueing anyone.
+        int queueSizeBefore = existing == null ? 0 : existing.getPlayers().size();
+        int teamSize = existing != null ? existing.getTeamSize()
+                : TeamRules.teamSize(resolvedMode, Settings.getInt("teams.team_size"));
+        int lanes = existing != null ? existing.getLanes()
+                : gameManager.getMaxPlayersForArena(arenaName);
+        int maxPlayers = existing != null ? existing.getMaxPlayers()
+                : TeamRules.maxPlayers(lanes, resolvedMode, Settings.getInt("teams.team_size"));
+        GameMode apiMode = ApiSnapshots.mode(resolvedMode);
+        for (TWPlayer member : members) {
+            UUID memberId = member.getPlayer().getUniqueId();
+            if (!GameEvents.fireCancellable(new TowerWarsPlayerJoinQueueEvent(
+                    memberId, arenaName, apiMode, teamSize, queueSizeBefore, maxPlayers))) {
+                return JoinOutcome.memberFailure(JoinResult.CANCELLED, memberId);
+            }
+        }
 
         if (members.size() == 1) {
             return gameManager.joinQueue(leader, arenaName, resolvedMode)

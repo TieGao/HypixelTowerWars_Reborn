@@ -22,6 +22,8 @@ game.server_error: "&c服务器发生错误，请尝试其他场地。"
 queue.arena_unavailable: "该场地当前不可用。"
 queue.already_in_queue: "你已经在队列中了！"
 queue.not_in_queue: "你不在任何队列中！"
+# 第三方插件通过 TowerWarsPlayerJoinQueueEvent 取消了入队。
+queue.join_cancelled: "&c加入队列被插件取消了。"
 queue.force_start_not_enough: "人数不足，无法强制开局！"
 queue.left: "你已离开队列。"
 # {0} = 玩家显示名，{1} = 当前人数，{2} = 人数上限。

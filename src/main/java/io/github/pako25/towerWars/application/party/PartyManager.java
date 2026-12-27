@@ -1,6 +1,10 @@
 package io.github.pako25.towerWars.application.party;
 
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.api.PartyDisbandCause;
+import io.github.pako25.towerWars.api.event.TowerWarsPartyCreateEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsPartyDisbandEvent;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.domain.match.TeamOfflineRules;
@@ -170,6 +174,8 @@ public final class PartyManager {
         partyIdByMember.put(target, party.id);
         invitesByTarget.remove(target);
         clearInvitesFrom(target);
+        GameEvents.fire(new TowerWarsPartyCreateEvent(party.id, party.members.get(0),
+                List.copyOf(party.members)));
         return Result.OK;
     }
 
@@ -199,11 +205,12 @@ public final class PartyManager {
             partyIdByMember.remove(player);
             return Result.NOT_IN_PARTY;
         }
+        List<UUID> membersBefore = List.copyOf(party.members);
         party.members.remove(player);
         partyIdByMember.remove(player);
         clearInvitesFrom(player);
         if (party.members.size() < 2) {
-            dissolve(party);
+            dissolve(party, PartyDisbandCause.MEMBER_LEFT, membersBefore);
         }
         return Result.OK;
     }
@@ -217,11 +224,12 @@ public final class PartyManager {
         if (leader.equals(target)) return Result.SELF;
         if (!party.members.contains(target)) return Result.TARGET_NOT_IN_PARTY;
 
+        List<UUID> membersBefore = List.copyOf(party.members);
         party.members.remove(target);
         partyIdByMember.remove(target);
         clearInvitesFrom(target);
         if (party.members.size() < 2) {
-            dissolve(party);
+            dissolve(party, PartyDisbandCause.MEMBER_KICKED, membersBefore);
         }
         return Result.OK;
     }
@@ -232,11 +240,11 @@ public final class PartyManager {
         Party party = partyOf(leader);
         if (party == null) return Result.NOT_IN_PARTY;
         if (!party.members.get(0).equals(leader)) return Result.NOT_LEADER;
-        dissolve(party);
+        dissolve(party, PartyDisbandCause.DISBANDED, List.copyOf(party.members));
         return Result.OK;
     }
 
-    private void dissolve(Party party) {
+    private void dissolve(Party party, PartyDisbandCause cause, List<UUID> formerMembers) {
         partiesById.remove(party.id);
         for (UUID member : party.members) {
             partyIdByMember.remove(member);
@@ -244,6 +252,11 @@ public final class PartyManager {
         }
         party.members.clear();
         invitesByTarget.entrySet().removeIf(entry -> party.id.equals(entry.getValue().partyId()));
+        // Notification after the party and every membership/invite entry is gone.
+        UUID leaderId = formerMembers.isEmpty() ? null : formerMembers.get(0);
+        if (leaderId != null) {
+            GameEvents.fire(new TowerWarsPartyDisbandEvent(party.id, leaderId, formerMembers, cause));
+        }
     }
 
     /**

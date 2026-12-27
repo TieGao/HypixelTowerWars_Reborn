@@ -6,6 +6,7 @@ import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.GameManagment.GameManager;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -861,6 +862,9 @@ public class ArenaEditor {
         }
         bookMeta.addPages(pages.toArray(new Component[0]));
         book.setItemMeta(bookMeta);
+        // PDC identity so the editor listener can recognise its own book without
+        // ever un-cancelling an arbitrary written book.
+        ItemIdentity.mark(book, CustomConfig.getPlugin(), ItemIdentity.EDITOR_BOOK);
         return book;
     }
 }

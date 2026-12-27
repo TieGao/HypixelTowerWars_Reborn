@@ -9,6 +9,10 @@ import io.github.pako25.towerWars.Player.Sidebar;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.application.match.SpectatorService;
+import io.github.pako25.towerWars.api.event.TowerWarsGameEndEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsLaneEliminatedEvent;
+import io.github.pako25.towerWars.application.api.ApiSnapshots;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.team.TeamMode;
@@ -56,6 +60,11 @@ public class Game {
     private boolean cleanedUp = false;
     /** True when the game is being torn down by plugin disable, not by a normal result. */
     private boolean cancelled = false;
+    /** True once the match-start event has been fired for this game. */
+    private boolean started = false;
+    /** Winning lane/player ids, captured when the last lane standing wins. */
+    private UUID winnerLaneId;
+    private List<UUID> winnerPlayerIds = List.of();
     /** Why this match ended; set before any track/player teardown runs. */
     private GameEndReason endReason = GameEndReason.LAST_LANE_STANDING;
     /** True once the match is being finished or torn down; no new spectators are accepted. */
@@ -499,6 +508,8 @@ public class Game {
             cleanup();
             return;
         }
+        // The match clock and every lane are now live: announce the start.
+        gameManager.gameStarted(this);
         preparingPlayers.clear();
         selectedTeams.clear();
         preparationLobby = null;
@@ -549,6 +560,11 @@ public class Game {
     public void trackDied(Track deadTrack) {
         NamedTextColor deadColor = deadTrack.getColor();
         eliminations++;
+        boolean genuineElimination = !cancelled && !matchEnding;
+        List<UUID> eliminatedPlayerIds = new ArrayList<>();
+        for (TWPlayer member : deadTrack.getMembers()) {
+            if (member != null && member.id() != null) eliminatedPlayerIds.add(member.id());
+        }
         // One thunder cue to the whole match; individual win/loss cues are
         // played per player from TWPlayer.gameEnd().
         if (!cancelled) playSound(SoundCue.LANE_ELIMINATED);
@@ -567,6 +583,11 @@ public class Game {
                             Sidebar.colorNameComponent(player, deadColor)));
                 }
             }
+        }
+        if (genuineElimination) {
+            GameEvents.fire(new TowerWarsLaneEliminatedEvent(matchId, arenaName, deadTrack.getUUID(),
+                    deadTrack.getTrackIndex(), ApiSnapshots.colorName(deadColor), eliminatedPlayerIds,
+                    trackList.size()));
         }
         // Only a genuine last-lane-standing result may trigger the victory
         // path. During a timeout/shutdown/admin abort every track is closed by
@@ -651,7 +672,15 @@ public class Game {
         try {
             if (!trackList.isEmpty()) {
                 Track last = trackList.getFirst();
-                if (last.isAlive()) last.closeTrack();
+                if (last.isAlive()) {
+                    winnerLaneId = last.getUUID();
+                    List<UUID> ids = new ArrayList<>();
+                    for (TWPlayer member : last.getMembers()) {
+                        if (member != null && member.id() != null) ids.add(member.id());
+                    }
+                    winnerPlayerIds = List.copyOf(ids);
+                    last.closeTrack();
+                }
             }
         } catch (RuntimeException ex) {
             plugin.getLogger().warning("Could not close the last lane in '" + arenaName + "': " + ex);
@@ -778,7 +807,40 @@ public class Game {
             // Even if a spectator could not be restored, free the arena so the
             // next match can start.
             gameManager.gameEnd(arenaName, this);
+            // Notification after the state change: every lane is closed, the
+            // arena is released and the match is no longer visible as running.
+            if (started) {
+                GameEvents.fire(new TowerWarsGameEndEvent(matchId, arenaName,
+                        ApiSnapshots.mode(mode), ApiSnapshots.endReason(endReason),
+                        endReason.countsForStats(), winnerLaneId, winnerPlayerIds, eliminations));
+            }
         }
+    }
+
+    /** True once the match has actually started (its start event was fired). */
+    public boolean hasStarted() {
+        return started;
+    }
+
+    /**
+     * Marks the match as started. Returns {@code false} when it was already
+     * marked or when the game is already being cleaned up, so the start event
+     * can never fire twice.
+     */
+    public boolean markStarted() {
+        if (started || cleanedUp) return false;
+        started = true;
+        return true;
+    }
+
+    /** Winning lane id of a last-lane-standing result, or {@code null} when no lane won. */
+    public UUID getWinnerLaneId() {
+        return winnerLaneId;
+    }
+
+    /** Unmodifiable ids of the winning lane's players; empty when no lane won. */
+    public List<UUID> getWinnerPlayerIds() {
+        return winnerPlayerIds;
     }
 
     /**

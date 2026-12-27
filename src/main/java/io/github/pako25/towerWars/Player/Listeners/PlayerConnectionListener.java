@@ -12,6 +12,7 @@ import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.config.CustomConfig;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -54,7 +55,7 @@ public final class PlayerConnectionListener implements Listener {
         this.sessionService = sessionService;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         TWPlayer existing = sessionService.get(player.getUniqueId());
@@ -66,7 +67,7 @@ public final class PlayerConnectionListener implements Listener {
                 autoSummonManager, reconnectGraceService, partyManager);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();

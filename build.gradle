@@ -43,6 +43,9 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.yaml:snakeyaml:2.2")
     testImplementation("org.xerial:sqlite-jdbc:3.47.0.0")
+    // Pure-JVM API tests construct Bukkit Event/Cancellable instances (never a
+    // server). paper-api is already resolved for compileOnly and cached.
+    testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") { transitive = false }
 
     // Deliberately small, paperweight-free runtime used by the pluginTest JavaExec
     // task. It only needs the project outputs plus JUnit, SnakeYAML and SQLite.
@@ -50,6 +53,7 @@ dependencies {
     pluginTestRuntime("org.junit.platform:junit-platform-launcher:1.11.3")
     pluginTestRuntime("org.yaml:snakeyaml:2.2")
     pluginTestRuntime("org.xerial:sqlite-jdbc:3.47.0.0")
+    pluginTestRuntime("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") { transitive = false }
 }
 
 tasks {

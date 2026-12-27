@@ -1,6 +1,7 @@
 package io.github.pako25.towerWars.Player.Listeners;
 
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityTeleportEvent;
 
@@ -32,7 +33,7 @@ public class EndermanTeleportListener implements Listener {
         uuidSet.remove(uuid);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onEndermanTeleport(EntityTeleportEvent event) {
         if (uuidSet.contains(event.getEntity().getUniqueId())) {
             event.setCancelled(true);

@@ -3,6 +3,10 @@ package io.github.pako25.towerWars.Skill;
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.api.event.TowerWarsSkillCastEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsSkillSelectEvent;
+import io.github.pako25.towerWars.application.api.ApiSnapshots;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.application.skill.FireballSkillHandler;
 import io.github.pako25.towerWars.application.skill.OverChargeBuffService;
 import io.github.pako25.towerWars.application.skill.PortalSkillHandler;
@@ -16,6 +20,7 @@ import io.github.pako25.towerWars.application.skill.SkillLaneSupport;
 import io.github.pako25.towerWars.application.skill.SkillSelectionStore;
 import io.github.pako25.towerWars.application.skill.SkillSelectionPolicy;
 import io.github.pako25.towerWars.content.skill.SkillBehavior;
+import io.github.pako25.towerWars.domain.session.SessionScope;
 import io.github.pako25.towerWars.domain.skill.SkillDefinition;
 import io.github.pako25.towerWars.domain.skill.SkillRegistry;
 import io.github.pako25.towerWars.lang.Lang;
@@ -24,6 +29,7 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
@@ -179,6 +185,15 @@ public final class SkillManager implements Listener {
             player.sendMessage(Lang.c(player, "skill.disabled", Lang.c(player, def.nameKey())));
             return false;
         }
+        // Cancellable API event: fired after every guard passed and before the
+        // selection is stored or applied to the player.
+        SessionScope scope = twPlayer.scope();
+        if (!GameEvents.fireCancellable(new TowerWarsSkillSelectEvent(
+                player.getUniqueId(), scope.matchId(), scope.arenaName(),
+                ApiSnapshots.uuidOrNull(scope.laneId()),
+                getActiveSkillId(twPlayer), def.id()))) {
+            return false;
+        }
         store.put(player.getUniqueId(), def.id());
         twPlayer.setSkillType(SkillType.fromString(def.id()));
         player.sendMessage(Lang.c(player, "skill.selected", Lang.c(player, def.nameKey())));
@@ -240,7 +255,7 @@ public final class SkillManager implements Listener {
         if (items != null) items.refreshAllLore(TWPlayer.getTWPlayerCollection());
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
         handleSkillItemUse(event);
     }
@@ -253,7 +268,7 @@ public final class SkillManager implements Listener {
         event.setCancelled(true);
         handleSkillItemUse(player, null, event.getClickedBlock());
     }
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer();
@@ -267,11 +282,11 @@ public final class SkillManager implements Listener {
         event.setCancelled(true);
         handleSkillItemUse(player, event.getRightClicked(), null);
     }
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onExplosionPrime(ExplosionPrimeEvent event) {
         if (fireballs != null) fireballs.onExplosionPrime(event);
     }
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
         if (fireballs != null) fireballs.onEntityExplode(event);
     }
@@ -307,11 +322,20 @@ public final class SkillManager implements Listener {
             feedback.sendThrottled(player, "skill.cooldown", Lang.c(player, def.nameKey()), remaining);
             return;
         }
+        int cooldownSeconds = config.cooldownSeconds(def);
+        // Cancellable API event: fired after every guard passed and before the
+        // skill behaviour runs or its cooldown is applied.
+        SessionScope scope = twPlayer.scope();
+        if (!GameEvents.fireCancellable(new TowerWarsSkillCastEvent(
+                player.getUniqueId(), scope.matchId(), scope.arenaName(),
+                ApiSnapshots.uuidOrNull(scope.laneId()), def.id(), cooldownSeconds))) {
+            return;
+        }
         contexts.resetForCast(twPlayer, player, twPlayer.getTrack(), twPlayer.getGame(),
                 def.id(), clickedEntity, clickedBlock);
         if (!behaviors.get(def.behaviorId()).cast(contexts.cast())) return;
 
-        twPlayer.setSkillReadyTick(SkillRules.readyTick(currentTick, config.cooldownSeconds(def)));
+        twPlayer.setSkillReadyTick(SkillRules.readyTick(currentTick, cooldownSeconds));
         lastSuccessfulCastMillis.put(player.getUniqueId(), now);
         if (items != null) {
             items.clearCache(player.getUniqueId());

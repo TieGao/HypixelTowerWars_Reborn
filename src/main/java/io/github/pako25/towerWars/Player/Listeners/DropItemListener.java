@@ -3,11 +3,12 @@ package io.github.pako25.towerWars.Player.Listeners;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerDropItemEvent;
 
 public class DropItemListener implements Listener {
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onItemDrop(PlayerDropItemEvent event) {
         Player player = event.getPlayer();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());

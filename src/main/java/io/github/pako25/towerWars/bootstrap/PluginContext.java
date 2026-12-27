@@ -7,6 +7,9 @@ import io.github.pako25.towerWars.GameManagment.SignManager;
 import io.github.pako25.towerWars.Player.PlayerSnapshot;
 import io.github.pako25.towerWars.Player.TWPlayer;
 import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.api.TowerWarsService;
+import io.github.pako25.towerWars.application.api.TowerWarsServiceAdapter;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
 import io.github.pako25.towerWars.Tower.Tower;
@@ -43,6 +46,7 @@ public final class PluginContext implements AutoCloseable {
     private static volatile PluginContext current;
 
     private final JavaPlugin plugin;
+    private final BukkitEventBridge eventBridge;
     private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService = new PlayerSessionService<>();
     private final ReconnectGraceService reconnectGraceService;
     private final AbilityRegistry abilityRegistry = AbilityRegistry.builtin();
@@ -58,9 +62,16 @@ public final class PluginContext implements AutoCloseable {
     private SignManager signManager;
     private PartyManager partyManager;
     private ProjectileDespawnListener projectileDespawnListener;
+    private TowerWarsServiceAdapter towerWarsService;
+    private boolean servicesRegistered;
 
     private PluginContext(JavaPlugin plugin) {
         this.plugin = plugin;
+        // Bind the custom-event sink before any manager exists: events are a
+        // no-op until a listener can actually receive them, and every business
+        // path below only ever talks to the GameEvents facade.
+        this.eventBridge = new BukkitEventBridge(plugin);
+        GameEvents.bind(eventBridge);
         this.reconnectGraceService = new ReconnectGraceService(Bukkit::getCurrentTick,
                 (delayTicks, task) -> {
                     org.bukkit.scheduler.BukkitTask bukkitTask = plugin.getServer().getScheduler()
@@ -182,6 +193,26 @@ public final class PluginContext implements AutoCloseable {
         return projectileDespawnListener;
     }
 
+    /** Read-only public API implementation backed by the live managers. */
+    public TowerWarsService towerWarsService() {
+        if (towerWarsService == null) {
+            towerWarsService = new TowerWarsServiceAdapter(gameManager(), sessionService(),
+                    reconnectGraceService(), skillManager());
+        }
+        return towerWarsService;
+    }
+
+    /**
+     * Publishes {@link TowerWarsService} through Bukkit's services manager.
+     * Called once after every manager has been wired; idempotent.
+     */
+    public void registerServices() {
+        if (servicesRegistered) return;
+        Bukkit.getServicesManager().register(TowerWarsService.class, towerWarsService(), plugin,
+                org.bukkit.plugin.ServicePriority.Normal);
+        servicesRegistered = true;
+    }
+
     /** Cross-wires collaborators that are created lazily after the game manager. */
     public void wire() {
         gameManager().bindCollaborators(signManager(), partyManager(), projectileDespawnListener());
@@ -195,6 +226,18 @@ public final class PluginContext implements AutoCloseable {
         // before close() is invoked.
         sessionService.clear();
         TWPlayer.bindSessionService(null);
+        if (towerWarsService != null) {
+            // ServicesManager also unregisters a plugin's services when the
+            // plugin is disabled; unregister explicitly so a disable/enable
+            // cycle never leaves a stale provider visible to other plugins.
+            try {
+                Bukkit.getServicesManager().unregister(TowerWarsService.class, towerWarsService);
+            } catch (RuntimeException ignored) {
+                // Already unregistered by PluginManager#disablePlugin.
+            }
+        }
+        GameEvents.bind(null);
+        servicesRegistered = false;
         reconnectGraceService.clear();
         Tower.bindFactory(null);
         io.github.pako25.towerWars.Arena.TWMob.bindAbilityDispatcher(null);
@@ -208,6 +251,7 @@ public final class PluginContext implements AutoCloseable {
         signManager = null;
         partyManager = null;
         projectileDespawnListener = null;
+        towerWarsService = null;
         GameManager.resetInstance();
         SkillManager.resetInstance();
         AutoSummonManager.resetInstance();

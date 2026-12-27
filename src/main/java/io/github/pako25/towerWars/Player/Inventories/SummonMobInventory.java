@@ -201,7 +201,7 @@ public class SummonMobInventory extends PaginatedMenu {
         switch (result) {
             case SUCCESS -> loadInventory();
             // The protection message is already sent by the domain service.
-            case PROTECTED, NOT_IN_GAME -> {
+            case PROTECTED, NOT_IN_GAME, CANCELLED -> {
             }
             case NOT_ENOUGH_GOLD -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "inv.summon.not_enough_gold"));
             case NO_STOCK -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "inv.summon.not_enough_stock"));

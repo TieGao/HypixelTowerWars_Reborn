@@ -1,18 +1,20 @@
 package io.github.pako25.towerWars.Editor;
 
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.util.Vector;
 
@@ -20,7 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class EditorClickListener implements Listener {
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerLeftClick(PlayerInteractEvent event) {
         if (event.getAction() != Action.LEFT_CLICK_BLOCK && event.getAction() != Action.LEFT_CLICK_AIR) {
             return;
@@ -29,8 +31,9 @@ public class EditorClickListener implements Listener {
         Player player = event.getPlayer();
         ItemStack item = player.getInventory().getItemInMainHand();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (!twPlayer.isInEditor()) return;
+        if (twPlayer == null || !twPlayer.isInEditor()) return;
         ArenaEditor arenaEditor = twPlayer.getActiveArenaEditor();
+        if (arenaEditor == null) return;
         event.setCancelled(true);
 
         switch (item.getType()) {
@@ -73,7 +76,7 @@ public class EditorClickListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerRightClick(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
             return;
@@ -82,8 +85,17 @@ public class EditorClickListener implements Listener {
         Player player = event.getPlayer();
         ItemStack item = player.getInventory().getItemInMainHand();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
-        if (!twPlayer.isInEditor()) return;
+        if (twPlayer == null || !twPlayer.isInEditor()) return;
         ArenaEditor arenaEditor = twPlayer.getActiveArenaEditor();
+        if (arenaEditor == null) return;
+
+        // The editor's own instruction book must open like a normal book. Leave
+        // the event untouched for it instead of cancelling and un-cancelling,
+        // so a protection plugin's cancellation is never overwritten with
+        // setCancelled(false). Any other item is still consumed by the editor.
+        if (item.getType() == Material.WRITTEN_BOOK && isEditorInstructionsBook(item)) {
+            return;
+        }
         event.setCancelled(true);
 
         switch (item.getType()) {
@@ -95,13 +107,6 @@ public class EditorClickListener implements Listener {
                 Location removedTrackSpawn = arenaEditor.removeTrackSpawn(event.getClickedBlock().getLocation());
                 if (removedTrackSpawn != null) {
                     twPlayer.getPlayer().sendMessage(Lang.c(player, "editor.track_spawns.removed_one", removedTrackSpawn.toVector()));
-                }
-                break;
-            case WRITTEN_BOOK:
-                // Only the editor's own instruction book may open; never un-cancel
-                // an arbitrary written book held by the player.
-                if (isEditorInstructionsBook(item, player)) {
-                    event.setCancelled(false);
                 }
                 break;
             case OAK_FENCE:
@@ -163,12 +168,8 @@ public class EditorClickListener implements Listener {
         return null;
     }
 
-    private boolean isEditorInstructionsBook(ItemStack item, Player player) {
-        if (item == null || item.getType() != Material.WRITTEN_BOOK) return false;
-        if (!(item.getItemMeta() instanceof BookMeta bookMeta)) return false;
-        Component expectedTitle = Lang.c(Lang.localeOf(player), "editor.book.title");
-        Component expectedAuthor = Lang.c(Lang.localeOf(player), "editor.book.author");
-        return bookMeta.title() != null && bookMeta.title().equals(expectedTitle)
-                && bookMeta.author() != null && bookMeta.author().equals(expectedAuthor);
+    private boolean isEditorInstructionsBook(ItemStack item) {
+        return item != null && item.getType() == Material.WRITTEN_BOOK
+                && ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.EDITOR_BOOK);
     }
 }

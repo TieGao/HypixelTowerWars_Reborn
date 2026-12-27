@@ -314,6 +314,16 @@ public class GameQueue {
         return TeamRules.isStartable(players.size(), mode, teamSize, minPlayers);
     }
 
+    /** True while the lobby start countdown task is running. */
+    public boolean isCountingDown() {
+        return countdownTimer != null && !countdownTimer.isCancelled();
+    }
+
+    /** Whole seconds left on the lobby start countdown, 0 when no countdown is running. */
+    public int getCountdownSeconds() {
+        return isCountingDown() ? countdown : 0;
+    }
+
     public void cancelCountdown(boolean announce) {
         if (countdownTimer != null && !countdownTimer.isCancelled()) {
             countdownTimer.cancel();

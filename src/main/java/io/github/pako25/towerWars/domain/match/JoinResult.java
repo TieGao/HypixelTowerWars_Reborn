@@ -14,5 +14,7 @@ public enum JoinResult {
     QUEUE_FULL,
     MEMBER_OFFLINE,
     MEMBER_BUSY,
+    /** A third-party plugin cancelled the join through TowerWarsPlayerJoinQueueEvent. */
+    CANCELLED,
     INTERNAL_ERROR
 }
