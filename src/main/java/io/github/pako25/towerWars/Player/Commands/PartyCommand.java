@@ -8,6 +8,7 @@ import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.application.match.MatchPermissions;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.domain.match.JoinOutcome;
+import io.github.pako25.towerWars.domain.match.JoinResult;
 import io.github.pako25.towerWars.domain.match.JoinSource;
 import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.application.party.PartyManager.Result;
@@ -393,7 +394,11 @@ public final class PartyCommand {
         JoinOutcome outcome = matchService.join(batch, JoinSource.PARTY, arena, TeamMode.TEAM);
         if (!outcome.isSuccess()) {
             UUID failed = outcome.failedMember();
-            if (failed != null) {
+            if (outcome.result() == JoinResult.CANCELLED) {
+                // A third-party plugin cancelled one member's queue join; the
+                // whole batch was rejected before anyone was queued.
+                player.sendMessage(Lang.c(player, "queue.join_cancelled"));
+            } else if (failed != null) {
                 player.sendMessage(Lang.c(player, "party.join.member_busy", nameOf(failed)));
             } else {
                 JoinGame.sendFailure(twPlayer, outcome.result(), arena, matchService);

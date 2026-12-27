@@ -86,6 +86,8 @@ public class JoinGame implements SubcommandHandler {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.already_in_queue"));
             case QUEUE_FULL ->
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
+            case CANCELLED ->
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.join_cancelled"));
             case MEMBER_OFFLINE, MEMBER_BUSY, INTERNAL_ERROR ->
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.error"));
         }

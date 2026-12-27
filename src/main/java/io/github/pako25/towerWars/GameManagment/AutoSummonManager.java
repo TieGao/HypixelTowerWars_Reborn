@@ -16,6 +16,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -158,7 +159,7 @@ public final class AutoSummonManager implements Listener {
     // Right-click toggle
     // ------------------------------------------------------------------
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
         // Only the main hand: the event fires once per hand.
         if (event.getHand() != EquipmentSlot.HAND) return;
@@ -346,8 +347,10 @@ public final class AutoSummonManager implements Listener {
         int incomeGain = stateToSummon.getIncome(income);
         // Auto-summon repeats once per second; suppress the manual summon click
         // so it does not become a constant ticking noise.
-        boolean summoned = twPlayer.summonMob(typeToSummon, cost, incomeGain, false);
-        if (!summoned) {
+        TWPlayer.SummonResult result = twPlayer.summonMobResult(typeToSummon, cost, incomeGain, false);
+        // A third-party plugin cancelling TowerWarsMobSummonEvent is silent;
+        // only genuine failures (gold/stock) trigger the "cannot afford" notice.
+        if (result != TWPlayer.SummonResult.SUCCESS && result != TWPlayer.SummonResult.CANCELLED) {
             long now = System.currentTimeMillis();
             if (now - state.lastFailureNotifyMillis >= FAILURE_NOTIFY_COOLDOWN_MILLIS) {
                 state.lastFailureNotifyMillis = now;

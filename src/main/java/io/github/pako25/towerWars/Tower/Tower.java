@@ -10,6 +10,10 @@ import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.Player.DisplayNames;
 import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.api.TowerUpgradeKind;
+import io.github.pako25.towerWars.api.event.TowerWarsTowerSellEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsTowerUpgradeEvent;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.content.tower.TowerBehavior;
 import io.github.pako25.towerWars.content.tower.TowerFactory;
 import io.github.pako25.towerWars.domain.tower.OverChargeRules;
@@ -40,6 +44,20 @@ public abstract class Tower {
 
     public static void bindFactory(TowerFactory newFactory) {
         factory = newFactory;
+    }
+
+    /** Outcome of a player-paid tower action that fires a cancellable API event. */
+    public enum TowerActionResult {
+        /** Gold was charged and the action was applied. */
+        SUCCESS,
+        /** The player could not afford the action; nothing was changed. */
+        NOT_ENOUGH_GOLD,
+        /** A third-party plugin cancelled the event; nothing was changed. */
+        CANCELLED,
+        /** The action was not applicable or failed and was refunded; nothing was changed. */
+        FAILED,
+        /** The tower is no longer active on its lane; nothing was changed. */
+        NOT_ACTIVE
     }
 
 
@@ -216,6 +234,95 @@ public abstract class Tower {
         if (upgradableText != null) upgradableText.setCustomNameVisible(false);
         track.playSound(SoundCue.TOWER_UPGRADE);
         return true;
+    }
+
+    /**
+     * Pays for and applies the next level upgrade on behalf of {@code actor}.
+     *
+     * <p>Fires the cancellable {@code TowerWarsTowerUpgradeEvent} before gold is
+     * deducted. A cancelled event or an unaffordable upgrade leaves the tower
+     * and the player's gold untouched; a failed upgrade is refunded in full.</p>
+     */
+    public TowerActionResult upgradeBy(TWPlayer actor) {
+        if (actor == null) actor = track.getTwPlayer();
+        if (actor == null) return TowerActionResult.NOT_ACTIVE;
+        if (!track.isTowerActive(this) || sold) return TowerActionResult.NOT_ACTIVE;
+        if (definition == null || !TowerStatsRules.canUpgrade(definition, level, prestige)) {
+            return TowerActionResult.FAILED;
+        }
+        int upgradeCost = TowerStatsRules.upgradeCost(definition, level);
+        if (!GameEvents.fireCancellable(new TowerWarsTowerUpgradeEvent(
+                actor.id(), track.getGame().getMatchId(), track.getArenaName(), track.getUUID(),
+                towerType.name(), TowerUpgradeKind.LEVEL, level, prestige, level + 1, prestige,
+                upgradeCost, worldName(), location.getBlockX(), location.getBlockY(), location.getBlockZ()))) {
+            return TowerActionResult.CANCELLED;
+        }
+        if (!actor.buyForCoin(upgradeCost)) return TowerActionResult.NOT_ENOUGH_GOLD;
+        if (!upgrade()) {
+            // Conditions changed between validation and application: never keep
+            // gold for an upgrade that did not happen.
+            actor.increaseCoin(upgradeCost);
+            return TowerActionResult.FAILED;
+        }
+        return TowerActionResult.SUCCESS;
+    }
+
+    /**
+     * Pays for and applies a prestige specialisation on behalf of {@code actor}.
+     *
+     * <p>Fires the same cancellable {@code TowerWarsTowerUpgradeEvent} with
+     * {@link TowerUpgradeKind#PRESTIGE} before gold is deducted. A cancelled
+     * event leaves the tower and the player's gold untouched.</p>
+     */
+    public TowerActionResult prestigeBy(TWPlayer actor, int targetPrestige) {
+        if (actor == null) actor = track.getTwPlayer();
+        if (actor == null) return TowerActionResult.NOT_ACTIVE;
+        if (!track.isTowerActive(this) || sold) return TowerActionResult.NOT_ACTIVE;
+        if (definition == null || !TowerStatsRules.canPrestige(definition, level, prestige)
+                || !TowerStatsRules.prestigeBranches(definition).contains(targetPrestige)) {
+            return TowerActionResult.FAILED;
+        }
+        int prestigeCost = TowerStatsRules.prestigeCost(definition, level, targetPrestige);
+        if (!GameEvents.fireCancellable(new TowerWarsTowerUpgradeEvent(
+                actor.id(), track.getGame().getMatchId(), track.getArenaName(), track.getUUID(),
+                towerType.name(), TowerUpgradeKind.PRESTIGE, level, prestige,
+                definition.maxLevel() + 1, targetPrestige, prestigeCost,
+                worldName(), location.getBlockX(), location.getBlockY(), location.getBlockZ()))) {
+            return TowerActionResult.CANCELLED;
+        }
+        if (!actor.buyForCoin(prestigeCost)) return TowerActionResult.NOT_ENOUGH_GOLD;
+        if (!prestige(targetPrestige)) {
+            actor.increaseCoin(prestigeCost);
+            return TowerActionResult.FAILED;
+        }
+        return TowerActionResult.SUCCESS;
+    }
+
+    /**
+     * Deliberate player sale from the tower menu: fires the cancellable
+     * {@code TowerWarsTowerSellEvent} before the tower is removed and refunded.
+     * Cleanup sales (lane death / match end) call {@link #sell()} directly and
+     * never fire the event.
+     *
+     * @return true when the tower was sold, false when the sale was cancelled
+     *         or the tower was no longer active
+     */
+    public boolean sellBy(TWPlayer actor) {
+        if (actor == null) actor = track.getTwPlayer();
+        if (actor == null || !track.isTowerActive(this) || sold || !track.isAlive()) return false;
+        int refund = track.previewRefund(this);
+        if (!GameEvents.fireCancellable(new TowerWarsTowerSellEvent(
+                actor.id(), track.getGame().getMatchId(), track.getArenaName(), track.getUUID(),
+                towerType.name(), level, prestige, cost, refund,
+                worldName(), location.getBlockX(), location.getBlockY(), location.getBlockZ()))) {
+            return false;
+        }
+        sell();
+        return true;
+    }
+
+    private String worldName() {
+        return location.getWorld() == null ? "" : location.getWorld().getName();
     }
 
     /** @return true when this tower actually entered the requested prestige. */
@@ -476,13 +583,7 @@ public abstract class Tower {
         if (actor == null) actor = track.getTwPlayer();
         if (!track.isTowerActive(this) || sold) return;
         if (definition != null && TowerStatsRules.canUpgrade(definition, level, prestige)) {
-            int cost = TowerStatsRules.upgradeCost(definition, level);
-            boolean success = actor.buyForCoin(cost);
-            if (success && !upgrade()) {
-                // Conditions changed between the menu render and the click:
-                // never keep gold for an upgrade that did not happen.
-                actor.increaseCoin(cost);
-            }
+            upgradeBy(actor);
         } else if (definition != null && !TowerStatsRules.prestigeBranches(definition).isEmpty()
                 && level == definition.maxLevel()) {
             actor.openTowerMenu(location);

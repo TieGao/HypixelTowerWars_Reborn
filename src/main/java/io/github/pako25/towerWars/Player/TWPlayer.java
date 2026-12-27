@@ -18,6 +18,12 @@ import io.github.pako25.towerWars.Skill.SkillManager;
 import io.github.pako25.towerWars.Skill.SkillType;
 import io.github.pako25.towerWars.Tower.Tower;
 import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.api.event.TowerWarsMobSummonEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsReconnectExpireEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsReconnectRestoreEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsReconnectStartEvent;
+import io.github.pako25.towerWars.api.event.TowerWarsTowerPlaceEvent;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.application.session.SessionParticipant;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
@@ -264,7 +270,9 @@ public class TWPlayer implements SessionParticipant {
         PROTECTED,
         NOT_ENOUGH_GOLD,
         NO_STOCK,
-        NOT_UNLOCKED
+        NOT_UNLOCKED,
+        /** A third-party plugin cancelled the summon through TowerWarsMobSummonEvent. */
+        CANCELLED
     }
 
     public boolean summonMob(MobType mobType, int cost, int income) {
@@ -297,11 +305,21 @@ public class TWPlayer implements SessionParticipant {
         // shared stock pool (Full Guide tooltip; namu: "Stock 무제한").
         if (mobType != MobType.DEATH_RIDER) {
             if (usesSharedStock()) {
-                if (team == null || !team.spendStock(1)) return SummonResult.NO_STOCK;
-            } else {
-                if (stock < 1) return SummonResult.NO_STOCK;
-                stock--;
+                if (team == null || team.getStock() < 1) return SummonResult.NO_STOCK;
+            } else if (stock < 1) {
+                return SummonResult.NO_STOCK;
             }
+        }
+        // Cancellable API event: fired after every validation passed and before
+        // stock, gold, income or any lane state is touched.
+        if (!GameEvents.fireCancellable(new TowerWarsMobSummonEvent(
+                id(), track.getGame().getMatchId(), track.getArenaName(), track.getUUID(),
+                mobType.name(), cost, income))) {
+            return SummonResult.CANCELLED;
+        }
+        if (mobType != MobType.DEATH_RIDER) {
+            if (usesSharedStock()) team.spendStock(1);
+            else stock--;
         }
         deductCoin(cost);
         if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGold_spent(cost);
@@ -331,6 +349,16 @@ public class TWPlayer implements SessionParticipant {
         }
         if (!track.hasSpaceLeft()) {
             player.sendMessage(Lang.c(player, "player.max_towers"));
+            return false;
+        }
+        // Cancellable API event: fired before gold is charged or any tower
+        // entity is created. A cancelled event returns false with no side effect.
+        String worldName = location.getWorld() == null ? "" : location.getWorld().getName();
+        if (!GameEvents.fireCancellable(new TowerWarsTowerPlaceEvent(
+                id(), track.getGame().getMatchId(), track.getArenaName(), track.getUUID(),
+                towerType.name(), level, prestige, cost, worldName,
+                location.getBlockX(), location.getBlockY(), location.getBlockZ(),
+                track.getTowers().size(), track.getMaxTowers()))) {
             return false;
         }
         if (!buyForCoin(cost)) return false;
@@ -620,6 +648,8 @@ public class TWPlayer implements SessionParticipant {
             Player mate = member.getPlayer();
             mate.sendMessage(Lang.c(mate, "reconnect.track_held", player.displayName(), seconds));
         }
+        GameEvents.fire(new TowerWarsReconnectStartEvent(id(), game.getMatchId(), track.getUUID(),
+                seconds, reconnectGraceService.expiresAtTick(id())));
         return true;
     }
 
@@ -666,6 +696,8 @@ public class TWPlayer implements SessionParticipant {
      */
     private void expireReconnectGrace() {
         if (state != SessionState.RECONNECT_GRACE) return;
+        UUID expiredMatchId = game == null ? null : game.getMatchId();
+        UUID expiredLaneId = track == null ? null : track.getUUID();
         discardSavedReconnectInventory();
         UUID id = player.getUniqueId();
         try {
@@ -687,6 +719,10 @@ public class TWPlayer implements SessionParticipant {
             reconnectGraceService.restore(id);
             PlayerStats.closePlayerInstance(id);
             sessionService().remove(id, this);
+            // Notification after the offline forfeit has been fully applied.
+            if (expiredMatchId != null && expiredLaneId != null) {
+                GameEvents.fire(new TowerWarsReconnectExpireEvent(id, expiredMatchId, expiredLaneId));
+            }
         }
     }
 
@@ -742,6 +778,7 @@ public class TWPlayer implements SessionParticipant {
                 mate.sendMessage(Lang.c(mate, "reconnect.teammate_returned", newPlayer.displayName()));
             }
         }
+        GameEvents.fire(new TowerWarsReconnectRestoreEvent(id(), game.getMatchId(), track.getUUID(), secondsLeft));
         return true;
     }
 

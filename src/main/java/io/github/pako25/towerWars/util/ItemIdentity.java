@@ -26,6 +26,8 @@ public final class ItemIdentity {
     /** Skill menu opener used in the queue lobby and preparation phase. */
     public static final String PREPARATION_SKILL = "preparation_skill";
     public static final String SKILL_ITEM = "skill_item";
+    /** Instruction book handed out to arena editors. */
+    public static final String EDITOR_BOOK = "editor_book";
 
     private ItemIdentity() {
     }

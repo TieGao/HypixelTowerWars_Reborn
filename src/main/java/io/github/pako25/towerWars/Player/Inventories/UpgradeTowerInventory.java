@@ -335,13 +335,15 @@ public class UpgradeTowerInventory implements Menu {
         switch (action) {
             case PdcKeys.ACTION_SHOW_RANGE -> tower.showRange();
             case PdcKeys.ACTION_SELL -> {
-                tower.sell();
-                inventory.close();
+                // Cancellable API event fires inside sellBy(); a cancelled sale
+                // keeps the tower, the refund and this menu untouched.
+                if (tower.sellBy(twPlayer)) inventory.close();
             }
             case PdcKeys.ACTION_REPLACE -> {
-                tower.sell();
-                inventory.close();
-                twPlayer.openPlaceTowerInventory(tower.getLocation());
+                if (tower.sellBy(twPlayer)) {
+                    inventory.close();
+                    twPlayer.openPlaceTowerInventory(tower.getLocation());
+                }
             }
             case PdcKeys.ACTION_TOWER_STATS -> {
                 // Read-only stats display.
@@ -349,18 +351,7 @@ public class UpgradeTowerInventory implements Menu {
             case PdcKeys.ACTION_UPGRADE -> {
                 int maxLevel = type.equals("support") ? 2 : 3;
                 if (tower.getLevel() < maxLevel) {
-                    int cost = Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel() + 1, 0) - Tower.getTowerBuyCost(tower.getTowerType(), tower.getLevel(), 0);
-                    boolean success = twPlayer.buyForCoin(cost);
-                    if (success) {
-                        if (tower.upgrade()) {
-                            reopen();
-                        } else {
-                            twPlayer.increaseCoin(cost);
-                            reopen();
-                        }
-                    } else {
-                        notEnoughCoins();
-                    }
+                    handleResult(tower.upgradeBy(twPlayer), true);
                 }
             }
             case PdcKeys.ACTION_PRESTIGE -> {
@@ -369,7 +360,7 @@ public class UpgradeTowerInventory implements Menu {
                 if (tier == null) tier = PdcKeys.Storage.readItemInt(item, plugin, PdcKeys.PRESTIGE);
                 if (tier == null) tier = legacyPrestigeTier(item.getType(), key);
                 if (tier == null || (tier != 1 && tier != 2)) return;
-                tryPrestige(tier, item.getType());
+                tryPrestige(tier);
             }
             default -> {
             }
@@ -402,20 +393,31 @@ public class UpgradeTowerInventory implements Menu {
         return null;
     }
 
-    private void tryPrestige(int prestige, Material icon) {
+    private void tryPrestige(int prestige) {
         if (tower.getLevel() != 3 || tower.getPrestige() != 0) return;
-        int cost = Tower.getTowerBuyCost(tower.getTowerType(), 4, prestige) - Tower.getTowerBuyCost(tower.getTowerType(), 3, 0);
-        if (!twPlayer.buyForCoin(cost)) {
-            notEnoughCoins();
-            return;
+        // Prestige failure keeps the historical behaviour of closing the menu
+        // after the automatic refund; cancellation keeps it open.
+        handleResult(tower.prestigeBy(twPlayer, prestige), false);
+    }
+
+    /**
+     * Applies the common outcome handling of a player-paid tower action.
+     * CANCELLED never closes the menu and never changes state; NOT_ENOUGH_GOLD
+     * shows the existing message and closes it.
+     */
+    private void handleResult(Tower.TowerActionResult result, boolean reopenOnFailure) {
+        switch (result) {
+            case SUCCESS -> reopen();
+            case NOT_ENOUGH_GOLD -> notEnoughCoins();
+            case CANCELLED -> {
+                // A third-party plugin cancelled the event: keep the menu open.
+            }
+            case FAILED -> {
+                if (reopenOnFailure) reopen();
+                else inventory.close();
+            }
+            case NOT_ACTIVE -> inventory.close();
         }
-        if (!tower.prestige(prestige)) {
-            // Tower changed between render and click: refund in full.
-            twPlayer.increaseCoin(cost);
-            inventory.close();
-            return;
-        }
-        reopen();
     }
 
     private void reopen() {

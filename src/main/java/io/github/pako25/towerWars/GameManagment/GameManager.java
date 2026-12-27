@@ -2,6 +2,9 @@ package io.github.pako25.towerWars.GameManagment;
 
 import io.github.pako25.towerWars.Arena.Track;
 import io.github.pako25.towerWars.Arena.ArenaWorlds;
+import io.github.pako25.towerWars.api.event.TowerWarsGameStartEvent;
+import io.github.pako25.towerWars.application.api.ApiSnapshots;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.domain.arena.ArenaSlotAllocator;
@@ -377,6 +380,9 @@ public class GameManager {
             slotAllocator.assign(slot, game.getMatchId());
             gamesById.put(game.getMatchId(), game);
             q.cancelCountdown(false);
+            // Matches with a preparation lobby announce their start when the
+            // preparation phase finishes (Game#finishPreparation).
+            if (!game.isPreparing()) gameStarted(game);
             if (signManager != null) signManager.updateSigns();
         } catch (Exception e) {
             plugin.getLogger().severe("Could not initialise a new game inside " + q.getArenaName() + " for the following reason: ");
@@ -408,6 +414,17 @@ public class GameManager {
             }
             queue.remove(queueKey);
         }
+    }
+
+    /**
+     * Marks a game as started and fires {@code TowerWarsGameStartEvent} once.
+     * Called by {@link #startGame(String)} for matches without a preparation
+     * phase and by {@code Game#finishPreparation()} for matches with one.
+     */
+    public void gameStarted(Game game) {
+        if (game == null || !game.markStarted()) return;
+        GameEvents.fire(new TowerWarsGameStartEvent(game.getMatchId(), game.getArenaName(),
+                ApiSnapshots.mode(game.getMode()), game.getTeamSize(), ApiSnapshots.lanes(game)));
     }
 
     public void forceStart(TWPlayer twPlayer) {

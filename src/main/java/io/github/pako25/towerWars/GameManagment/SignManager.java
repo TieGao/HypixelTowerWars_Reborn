@@ -20,6 +20,7 @@ import org.bukkit.block.Sign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -159,7 +160,7 @@ public class SignManager implements Listener {
         return true;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onSignChange(SignChangeEvent e) {
         if (managedSigns.contains(e.getBlock().getLocation())) {
             e.setCancelled(true);
@@ -186,7 +187,7 @@ public class SignManager implements Listener {
         Bukkit.getScheduler().runTaskLater(CustomConfig.getPlugin(), () -> updateSign(e.getBlock().getLocation()), 1L);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent e) {
         if (e.getClickedBlock() == null) return;
         Block clickedBlock = e.getClickedBlock();

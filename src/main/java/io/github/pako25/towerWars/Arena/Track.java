@@ -426,6 +426,18 @@ public class Track {
     }
 
     public boolean isLocationInsideTrackBounds(Location location) {
+        int[] bounds = getBlockBounds();
+        int checkX = location.getBlockX();
+        int checkZ = location.getBlockZ();
+        return checkX >= bounds[0] && checkX <= bounds[1] && checkZ >= bounds[2] && checkZ <= bounds[3];
+    }
+
+    /**
+     * Inclusive block bounds of this lane's tower-placement rectangle.
+     *
+     * @return a fresh {@code [minX, maxX, minZ, maxZ]} array
+     */
+    public int[] getBlockBounds() {
         int x1 = trackSpawn.clone().add(trackBounds[0]).getBlockX();
         int x2 = trackSpawn.clone().add(trackBounds[1]).getBlockX();
         int x3 = trackSpawn.clone().add(trackBounds[2]).getBlockX();
@@ -434,14 +446,11 @@ public class Track {
         int z2 = trackSpawn.clone().add(trackBounds[1]).getBlockZ();
         int z3 = trackSpawn.clone().add(trackBounds[2]).getBlockZ();
         int z4 = trackSpawn.clone().add(trackBounds[3]).getBlockZ();
-        int checkX = location.getBlockX();
-        int checkZ = location.getBlockZ();
         int minX = Math.min(Math.min(x1, x2), Math.min(x3, x4));
         int maxX = Math.max(Math.max(x1, x2), Math.max(x3, x4));
         int minZ = Math.min(Math.min(z1, z2), Math.min(z3, z4));
         int maxZ = Math.max(Math.max(z1, z2), Math.max(z3, z4));
-
-        return checkX >= minX && checkX <= maxX && checkZ >= minZ && checkZ <= maxZ;
+        return new int[]{minX, maxX, minZ, maxZ};
     }
 
     /**
@@ -609,6 +618,25 @@ public class Track {
         // closeTrack() mass-sells every tower after alive=false, so only a
         // deliberate in-game sale clicks here.
         if (alive) playSound(SoundCue.TOWER_SELL);
+    }
+
+    /**
+     * Refund the player would receive if this tower were sold right now, using
+     * exactly the same rules as {@link #cleanupSoldTower(Tower)} without
+     * changing any state. Used by the cancellable sell event.
+     */
+    public int previewRefund(Tower tower) {
+        if (tower == null || game == null) return 0;
+        boolean fullPrice = RefundPolicy.canFullPrice(
+                Settings.getBoolean("economy.sell_full_price_enabled"),
+                tower.getPlacedTick(),
+                game.getTickCounter(),
+                Settings.getInt("economy.sell_full_price_window_seconds"),
+                4,
+                fullPriceSalesUsed,
+                Settings.getInt("economy.sell_full_price_uses_per_game"));
+        return RefundPolicy.refund(tower.getCost(), fullPrice,
+                Settings.getDouble("economy.sell_refund_ratio"));
     }
 
     public void closeTrack() {
@@ -916,5 +944,15 @@ public class Track {
     /** Which config section this lane's paths came from: {@code shared} or {@code perLane[n]}. */
     public String getPathSource() {
         return pathSource;
+    }
+
+    /** Zero-based position of this lane in the arena's {@code trackSpawns} order. */
+    public int getTrackIndex() {
+        return trackIndex;
+    }
+
+    /** Arena this lane belongs to. */
+    public String getArenaName() {
+        return arenaName;
     }
 }

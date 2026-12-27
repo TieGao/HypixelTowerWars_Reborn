@@ -2,6 +2,7 @@ package io.github.pako25.towerWars.Tower;
 
 import org.bukkit.entity.Arrow;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ProjectileHitEvent;
 
@@ -28,7 +29,7 @@ public class ProjectileDespawnListener implements Listener {
         projectileDespawnListener = null;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onArrowHit(ProjectileHitEvent event) {
         if (event.getEntity() instanceof Arrow arrow) {
             if (entitiesUUIDSet.contains(arrow.getUniqueId())) {

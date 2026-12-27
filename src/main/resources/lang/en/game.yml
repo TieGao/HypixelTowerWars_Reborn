@@ -22,6 +22,8 @@ game.server_error: "&cServer error occurred, try another arena."
 queue.arena_unavailable: "This arena is unavailable."
 queue.already_in_queue: "You are already in a queue!"
 queue.not_in_queue: "You are not in a queue!"
+# A third-party plugin cancelled the queue join through TowerWarsPlayerJoinQueueEvent.
+queue.join_cancelled: "&cJoining the queue was cancelled by a plugin."
 queue.force_start_not_enough: "Not enough players to force start!"
 queue.left: "You left the queue."
 # {0} = player display name, {1} = current players, {2} = max players.

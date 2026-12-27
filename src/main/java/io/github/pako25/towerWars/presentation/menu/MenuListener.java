@@ -5,6 +5,7 @@ import io.github.pako25.towerWars.util.PdcKeys;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -36,7 +37,7 @@ public final class MenuListener implements Listener {
 
     private final Map<UUID, GuiHolder> openMenus = new ConcurrentHashMap<>();
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onInventoryClick(@NotNull InventoryClickEvent event) {
         UUID uuid = event.getWhoClicked().getUniqueId();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(uuid);
@@ -78,7 +79,7 @@ public final class MenuListener implements Listener {
         menu.onClick(MenuClickContext.from(event, player));
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onInventoryDrag(@NotNull InventoryDragEvent event) {
         TWPlayer twPlayer = TWPlayer.getTWPlayer(event.getWhoClicked().getUniqueId());
         boolean session = isInAnySession(twPlayer);
@@ -88,7 +89,7 @@ public final class MenuListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onInventoryClose(@NotNull InventoryCloseEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         GuiHolder menu = openMenus.remove(uuid);

@@ -33,7 +33,7 @@ public class PlayerDeathListener implements Listener {
 
     private static final String LANG_RESPAWN = "features.death.respawn";
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
@@ -46,7 +46,7 @@ public class PlayerDeathListener implements Listener {
         event.getDrops().clear();
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());

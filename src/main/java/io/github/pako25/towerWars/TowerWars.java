@@ -50,6 +50,8 @@ public class TowerWars {
     public void initialise() {
         initialiseConfigs();
         instantiateSingletons();
+        // Expose the public read-only API once every manager is wired.
+        PluginContext.get().registerServices();
         registerCommands();
         // Register listeners last: every manager/world they touch must already
         // be fully initialised (SignManager used to run during registerEvents
