@@ -24,6 +24,12 @@ game:
   income_period_seconds: 10
   # Starting lives per lane. Original 0.4+: 30. Replica was 20.
   lives: 30
+  # Number of rounds in one match (1-9). 1 keeps the original single-round
+  # last-lane-standing match. With 2+ every round ends when one lane remains;
+  # all teams still in the match revive with full lives and keep their
+  # gold/income/stock, while the match is won by the lane with the most round
+  # wins (tie-break: last round winner, remaining lives, lane order).
+  rounds: 1
   # Hard limit on match length, in seconds (3600 = 60 minutes).
   max_game_seconds: 3600
   # Seconds at the start of a match during which monsters cannot be summoned.

@@ -53,6 +53,18 @@ public class MobStates {
         return powerCreepHealthMultiplyer;
     }
 
+    /**
+     * Restores the round-start state: drops power creep and every per-track
+     * monster summon counter (health/speed/income bonuses from the previous
+     * round must not carry over). Team economy lives on {@code TeamState}, not
+     * here, so this reset never touches gold, income or stock.
+     */
+    public void reset() {
+        mobStates.clear();
+        powerCreepHealthMultiplyer = 1;
+        loadDefaultMobStates();
+    }
+
     public void multiplyPowerCreepMultiplyer(float multiplyer) {
         // Keep the factor strictly above -1: a value <= -1 would zero out or
         // invert every monster's health. Non-finite config values are ignored.

@@ -53,6 +53,7 @@ public final class SettingGuards {
         // ---- settings.yml ---------------------------------------------------
         atLeast("game.income_period_seconds", 1);
         atLeast("game.lives", 1);
+        atLeast("game.rounds", 1, 9);
         atLeast("game.max_game_seconds", 1);
         atLeast("game.summon_protection_seconds", 0);
         atLeast("game.starting_gold", 0);

@@ -71,6 +71,42 @@ class GameModeDefinitionTest {
     }
 
     @Test
+    void builtinMultiRoundSelectsFixedRoundsPolicyWhileDefaultStaysSingleRound() {
+        // Existing 4-argument factory is untouched: single round, original behaviour.
+        GameModeDefinition legacy = GameModeDefinition.builtin(
+                TeamMode.TEAM, 2, 6, ConfigurableRuleset.official04());
+        assertSame(SingleRoundPolicy.INSTANCE, legacy.roundPolicy());
+        assertEquals(1, legacy.roundPolicy().totalRounds());
+
+        GameModeDefinition oneRound = GameModeDefinition.builtin(TeamMode.SOLO, 1, 6, 1, null);
+        assertSame(SingleRoundPolicy.INSTANCE, oneRound.roundPolicy());
+        assertEquals("solo_1x6", oneRound.id());
+        assertEquals(1, oneRound.roundPolicy().totalRounds());
+        assertTrue(oneRound.roundPolicy().isRoundOver(1));
+        assertTrue(oneRound.roundPolicy().isMatchOver(1, 1));
+        assertFalse(oneRound.roundPolicy().isMatchOver(0, 2));
+
+        GameModeDefinition bestOfThree = GameModeDefinition.builtin(
+                TeamMode.TEAM, 2, 6, 3, ConfigurableRuleset.official04());
+        assertEquals("team_2x6", bestOfThree.id());
+        assertEquals(2, bestOfThree.teamSize());
+        assertEquals("fixed_rounds_3", bestOfThree.roundPolicy().id());
+        assertEquals(3, bestOfThree.roundPolicy().totalRounds());
+        assertTrue(bestOfThree.roundPolicy().isRoundOver(1));
+        assertFalse(bestOfThree.roundPolicy().isRoundOver(2));
+        assertTrue(bestOfThree.roundPolicy().isRoundOver(0));
+        assertFalse(bestOfThree.roundPolicy().isMatchOver(0, 2));
+        assertFalse(bestOfThree.roundPolicy().isMatchOver(2, 1));
+        assertTrue(bestOfThree.roundPolicy().isMatchOver(2, 0));
+        assertTrue(bestOfThree.roundPolicy().isMatchOver(3, 1));
+        assertTrue(bestOfThree.roundPolicy().isMatchOver(1, 0));
+
+        // Defensive fallback: a non-positive round count keeps the legacy policy.
+        assertSame(SingleRoundPolicy.INSTANCE,
+                GameModeDefinition.builtin(TeamMode.SOLO, 1, 6, 0, null).roundPolicy());
+    }
+
+    @Test
     void winConditionAndRulesetRejectInvalidInputs() {
         assertTrue(LastLaneStandingCondition.INSTANCE.isMatchOver(1));
         assertTrue(LastLaneStandingCondition.INSTANCE.isMatchOver(0));

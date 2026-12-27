@@ -11,6 +11,9 @@ import io.github.pako25.towerWars.player.Sidebar;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.mode.GameModeDefinition;
+import io.github.pako25.towerWars.domain.mode.RoundPolicy;
+import io.github.pako25.towerWars.domain.mode.RoundResetRules;
+import io.github.pako25.towerWars.domain.mode.RoundScoreboard;
 import io.github.pako25.towerWars.application.match.SpectatorService;
 import io.github.pako25.towerWars.api.event.TowerWarsGameEndEvent;
 import io.github.pako25.towerWars.api.event.TowerWarsLaneEliminatedEvent;
@@ -52,6 +55,18 @@ public class Game {
     private final int teamSize;
     /** Queue, allocation, win-condition, round and ruleset policies for this match. */
     private final GameModeDefinition modeDefinition;
+    /** Round-end / match-end policy of this match (single round or fixed rounds). */
+    private final RoundPolicy roundPolicy;
+    /** Round-win ledger; the match champion is derived from it at match end. */
+    private final RoundScoreboard roundScoreboard = new RoundScoreboard();
+    /** Number of rounds that ended so far (including a round nobody survived). */
+    private int roundsCompleted = 0;
+    /** 1-based number of the round currently being played. */
+    private int currentRound = 1;
+    /** Tick counter value at which the current round started (summon protection). */
+    private int roundStartTick = 1;
+    /** Bumped by every round reset so an in-flight tick snapshot stops ticking old lanes. */
+    private int roundEpoch = 0;
     private Material towerPlaceMaterial;
 
     private BukkitTask gameTicker;
@@ -63,6 +78,11 @@ public class Game {
     private int tickCounter = 1;
     /** Number of lanes eliminated so far; speeds up the shared stock refill. */
     private int eliminations = 0;
+    /**
+     * Eliminations in the current round only; resets with every round reset.
+     * Single-round matches keep this equal to {@link #eliminations} forever.
+     */
+    private int roundEliminations = 0;
     private boolean cleanedUp = false;
     /** True when the game is being torn down by plugin disable, not by a normal result. */
     private boolean cancelled = false;
@@ -127,6 +147,7 @@ public class Game {
         this.arenaSlot = arenaSlot;
         this.gameManager = gameManager;
         this.modeDefinition = modeDefinition;
+        this.roundPolicy = modeDefinition.roundPolicy();
         this.mode = modeDefinition.mode();
         this.teamSize = modeDefinition.teamSize();
         startGame(twPlayers);
@@ -156,6 +177,56 @@ public class Game {
 
     public GameModeDefinition getModeDefinition() {
         return modeDefinition;
+    }
+
+    /** Round-end / match-end policy for this match. */
+    public RoundPolicy getRoundPolicy() {
+        return roundPolicy;
+    }
+
+    /** 1-based round currently being played (1 for single-round matches). */
+    public int getCurrentRound() {
+        return currentRound;
+    }
+
+    /** Configured number of rounds (1 for the legacy single-round mode). */
+    public int getTotalRounds() {
+        return roundPolicy.totalRounds();
+    }
+
+    /** Number of rounds that have ended so far. */
+    public int getRoundsCompleted() {
+        return roundsCompleted;
+    }
+
+    /** Round-win ledger of this match (live, used for champion selection). */
+    public RoundScoreboard getRoundScoreboard() {
+        return roundScoreboard;
+    }
+
+    /**
+     * Monotonic counter bumped whenever every lane is reset for a new round.
+     * Tick loops compare it before/after a lane tick so a round reset triggered
+     * by one mob cannot make another mob keep hitting freshly revived lanes in
+     * the same game tick.
+     */
+    public int getRoundEpoch() {
+        return roundEpoch;
+    }
+
+    /** True when this match has more than one round (game.rounds > 1). */
+    public boolean isMultiRoundMatch() {
+        return roundPolicy.totalRounds() > 1;
+    }
+
+    /**
+     * True while a multi-round match is running a round and teardown has not
+     * started. In this state a normal lane elimination only ends the round for
+     * that lane: its players stay in the match (PLAYING) and are revived by
+     * {@link #startNextRound()}. Forfeits and teardown paths are unaffected.
+     */
+    public boolean isRoundResetActive() {
+        return isMultiRoundMatch() && !cleanedUp && !matchEnding && !cancelled;
     }
 
     public void startGame(List<TWPlayer> twPlayers) {
@@ -223,7 +294,9 @@ public class Game {
         if (incomeTimer <= 0) { //doda income
             incomeTimer = incomeTimeout;
             for (Track track : new ArrayList<>(trackList)) {
-                track.giveIncome();
+                // Lanes eliminated for the current round of a multi-round match
+                // stay in trackList but stop earning income until they revive.
+                if (track.isAlive()) track.giveIncome();
             }
         }
         // 1 second = 4 game ticks (tickGame runs every 5 server ticks and
@@ -232,15 +305,19 @@ public class Game {
         if (modeDefinition.rulesetPolicy().powerCreepEnabled()
                 && tickCounter % powerCreepIntervalTicks == 0) {
             for (Track track : new ArrayList<>(trackList)) {
-                track.powerCreep();
+                if (track.isAlive()) track.powerCreep();
             }
         }
 
         // Copy: tickTrack() can eliminate a lane (trackDied removes it from
-        // trackList) or end the game (cleanup clears the list), and the
-        // forEach iterator would throw ConcurrentModificationException.
+        // trackList, ends the match or resets every lane for the next round),
+        // and the forEach iterator would throw ConcurrentModificationException.
+        // Breaking on a round reset avoids ticking freshly revived lanes twice
+        // in the same game tick.
+        int epochAtStart = roundEpoch;
         for (Track track : new ArrayList<>(trackList)) {
             track.tickTrack();
+            if (cleanedUp || roundEpoch != epochAtStart) break;
         }
 
         if (tickCounter >= maxTime * 4) {
@@ -585,6 +662,14 @@ public class Game {
             trackList.add(track);
         }
         trackList.forEach(Track::gameStart);
+        for (Track track : trackList) {
+            roundScoreboard.registerLane(track.getUUID());
+        }
+        // The legacy single-round match keeps its exact message sequence
+        // ("game.started" only); multi-round matches announce round 1/ N too.
+        if (isMultiRoundMatch()) {
+            broadcastRoundStarted();
+        }
     }
 
     public void sendMonstersFrom(UUID trackUUID, MobType mobType, TWPlayer summoner) {
@@ -605,48 +690,81 @@ public class Game {
         trackList.forEach(Track::updateSidebar);
     }
 
+    /** Legacy hook: treats the lane as leaving the match (single-round/forfeit path). */
     public void trackDied(Track deadTrack) {
+        trackDied(deadTrack, false);
+    }
+
+    /**
+     * Records one lane leaving the current round (or the whole match).
+     *
+     * <p>When the lane is a normal elimination in a multi-round match
+     * ({@code keepInMatch=true}) it stays in {@link #trackList} with
+     * {@code alive=false} so the next round can revive it together with its
+     * members and economy. In every other case the lane is removed from
+     * {@link #trackList} like the original single-round loop did.</p>
+     *
+     * <p>Round-end and match-end are decided exclusively by the configured
+     * {@link RoundPolicy}: the round is over once
+     * {@link RoundPolicy#isRoundOver(int)} says so for the surviving lane
+     * count, and the whole match is over once
+     * {@link RoundPolicy#isMatchOver(int, int)} agrees after the round has been
+     * recorded.</p>
+     */
+    public void trackDied(Track deadTrack, boolean keepInMatch) {
         NamedTextColor deadColor = deadTrack.getColor();
         eliminations++;
+        roundEliminations++;
         boolean genuineElimination = !cancelled && !matchEnding;
         List<UUID> eliminatedPlayerIds = new ArrayList<>();
         for (TWPlayer member : deadTrack.getMembers()) {
             if (member != null && member.id() != null) eliminatedPlayerIds.add(member.id());
         }
         // One thunder cue to the whole match; individual win/loss cues are
-        // played per player from TWPlayer.gameEnd().
+        // played per player from TWPlayer.gameEnd(), or deferred until the
+        // match ends in a multi-round match.
         if (!cancelled) playSound(SoundCue.LANE_ELIMINATED);
 
-        Iterator<Track> iterator = trackList.iterator();
-        while (iterator.hasNext()) {
-            Track track = iterator.next();
-            if (track.equals(deadTrack)) {
-                iterator.remove();
-            } else {
-                // Every member of every surviving team is told (in their own locale).
-                for (TWPlayer member : track.getMembers()) {
-                    if (!member.isOnline()) continue;
-                    Player player = member.getPlayer();
-                    player.sendMessage(Lang.c(player, "game.lane_lost",
-                            Sidebar.colorNameComponent(player, deadColor)));
+        if (keepInMatch) {
+            for (Track track : new ArrayList<>(trackList)) {
+                if (track != deadTrack) notifyLaneLost(track, deadColor);
+            }
+        } else {
+            Iterator<Track> iterator = trackList.iterator();
+            while (iterator.hasNext()) {
+                Track track = iterator.next();
+                if (track.equals(deadTrack)) {
+                    iterator.remove();
+                } else {
+                    notifyLaneLost(track, deadColor);
                 }
             }
         }
+        int remainingAlive = countAliveTracks();
         if (genuineElimination) {
             GameEvents.fire(new TowerWarsLaneEliminatedEvent(matchId, arenaName, deadTrack.getUUID(),
                     deadTrack.getTrackIndex(), ApiSnapshots.colorName(deadColor), eliminatedPlayerIds,
-                    trackList.size()));
+                    remainingAlive));
         }
-        // Only a genuine last-lane-standing result may trigger the victory
-        // path. During a timeout/shutdown/admin abort every track is closed by
+        // Only a genuine result may trigger the round/match end path. During a
+        // timeout/shutdown/admin abort every track is closed by
         // finishAllTracks(), which has already set matchEnding/cancelled; a
-        // second "last lane" pass here would overwrite the reason and award a
-        // win to the last track on an unranked ending.
-        if (!matchEnding && !cancelled
-                && modeDefinition.winCondition().isMatchOver(trackList.size())
-                && tickCounter < maxTime * 4) {
-            gameEnd();
-        } else if (!trackList.isEmpty()) {
+        // second round-end pass here would overwrite the reason and award a
+        // win on an unranked ending.
+        if (matchEnding || cancelled) {
+            // Keep the legacy teardown side effects of the original loop.
+            if (!trackList.isEmpty()) {
+                powerCreepSurvivors();
+            } else if (!cleanedUp && tickCounter < maxTime * 4) {
+                cleanup();
+            }
+            return;
+        }
+        if (roundPolicy.isRoundOver(remainingAlive) && tickCounter < maxTime * 4) {
+            resolveRoundEnd();
+            return;
+        }
+        if (!trackList.isEmpty()) {
             // 0.3.1/0.4: "The re-stock speed is increased over time as well as
             // with each team elimination from the game."
             powerCreepSurvivors();
@@ -659,6 +777,210 @@ public class Game {
         }
     }
 
+    /** Tells every member of a surviving lane (in their own locale) that a lane was eliminated. */
+    private void notifyLaneLost(Track track, NamedTextColor deadColor) {
+        for (TWPlayer member : track.getMembers()) {
+            if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
+            Player player = member.getPlayer();
+            player.sendMessage(Lang.c(player, "game.lane_lost",
+                    Sidebar.colorNameComponent(player, deadColor)));
+        }
+    }
+
+    /**
+     * One-lane elimination, once {@link RoundPolicy#isRoundOver(int)} holds:
+     * records the round result (winner and round score), then either ends the
+     * whole match or resets every lane still in the match for the next round.
+     */
+    private void resolveRoundEnd() {
+        int alive = countAliveTracks();
+        Track roundWinner = alive == 1 ? firstAliveTrack() : null;
+        roundsCompleted++;
+        roundScoreboard.recordRound(roundWinner == null ? null : roundWinner.getUUID());
+        if (!RoundResetRules.shouldStartNextRound(roundPolicy, roundsCompleted, alive)) {
+            if (isMultiRoundMatch()) {
+                finishMultiRoundMatch();
+            } else {
+                // Original single-round teardown (spectator/last-lane winner
+                // settlement) stays exactly as it was.
+                gameEnd();
+            }
+            return;
+        }
+        // Multi-round match, another round to play.
+        try {
+            broadcastRoundEnded(roundWinner);
+            startNextRound();
+        } catch (RuntimeException ex) {
+            plugin.getLogger().severe("Could not start the next round in '" + arenaName + "': " + ex);
+            ex.printStackTrace();
+            finishAllTracks(GameEndReason.INTERNAL_ERROR, true);
+        }
+    }
+
+    /**
+     * Resets every lane that is still in the match and starts the next round.
+     * Team membership, TeamState economy, stock, inventory and the players'
+     * PLAYING sessions are preserved by {@link Track#resetForNextRound(int)}.
+     */
+    private void startNextRound() {
+        roundEpoch++;
+        roundEliminations = 0;
+        currentRound = RoundResetRules.nextRoundNumber(currentRound, roundPolicy.totalRounds());
+        // Summon protection restarts with every round (round 1 uses tick 1).
+        roundStartTick = tickCounter;
+        // Give the first passive income of the new round its configured delay.
+        incomeTimer = RoundResetRules.firstIncomeDelaySeconds(
+                Settings.getInt("game.first_income_delay_seconds"));
+        int initialLives = RoundResetRules.initialLives(Settings.getInt("game.lives"));
+        for (Track track : new ArrayList<>(trackList)) {
+            track.resetForNextRound(initialLives);
+        }
+        broadcastRoundStarted();
+    }
+
+    /**
+     * Ends a multi-round match after its last round (or when no lane is left).
+     *
+     * <p>Champion = lane with the most round wins among the lanes still in the
+     * match; ties are broken by the most recent round winner, then remaining
+     * lives, then arena lane order (see {@code RoundOutcomeRules}). Forfeited
+     * lanes are no longer in {@link #trackList} and are not eligible. A match
+     * without any round win has no champion. The champion lane is written to
+     * the existing match result ({@link #getWinnerLaneId()} /
+     * {@link #getWinnerPlayerIds()} / {@code TowerWarsGameEndEvent}); every
+     * lane still in the match is settled exactly once: champion members win,
+     * everyone else loses. The arena is released by {@link #cleanup()} only
+     * after all lanes have been settled.</p>
+     */
+    private void finishMultiRoundMatch() {
+        if (cleanedUp || matchEnding || cancelled) return;
+        matchEnding = true;
+        endReason = GameEndReason.LAST_LANE_STANDING;
+        try {
+            List<UUID> eligible = new ArrayList<>();
+            Map<UUID, Integer> livesByLane = new HashMap<>();
+            for (Track track : trackList) {
+                eligible.add(track.getUUID());
+                livesByLane.put(track.getUUID(), track.getLives());
+            }
+            UUID championId = roundScoreboard.champion(eligible, laneId -> livesByLane.getOrDefault(laneId, 0));
+            Track champion = null;
+            if (championId != null) {
+                for (Track track : trackList) {
+                    if (track.getUUID().equals(championId)) {
+                        champion = track;
+                        break;
+                    }
+                }
+            }
+            if (champion != null) {
+                winnerLaneId = champion.getUUID();
+                List<UUID> ids = new ArrayList<>();
+                for (TWPlayer member : champion.getMembers()) {
+                    if (member != null && member.id() != null) ids.add(member.id());
+                }
+                winnerPlayerIds = List.copyOf(ids);
+                broadcastChampion(champion);
+            }
+            for (Track track : new ArrayList<>(trackList)) {
+                try {
+                    track.finishMatch(track == champion);
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Could not settle lane in '" + arenaName + "': " + ex);
+                }
+            }
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Could not finish multi-round match in '" + arenaName + "': " + ex);
+        } finally {
+            // Even if a lane settlement hook fails, the arena must be released
+            // and the ticker stopped so it can host the next match.
+            cleanup();
+        }
+    }
+
+    private int countAliveTracks() {
+        int alive = 0;
+        for (Track track : trackList) {
+            if (track.isAlive()) alive++;
+        }
+        return alive;
+    }
+
+    private Track firstAliveTrack() {
+        for (Track track : trackList) {
+            if (track.isAlive()) return track;
+        }
+        return null;
+    }
+
+    /**
+     * Permanently removes a lane that already left the current round from the
+     * match (its last/only member forfeited while waiting for the next round).
+     * The alive count does not change, so this never ends the round.
+     */
+    public void forgetRetiredTrack(Track track) {
+        if (track == null || !trackList.remove(track)) return;
+        for (Track other : new ArrayList<>(trackList)) {
+            other.updateSidebar();
+        }
+    }
+
+    /** Broadcasts the round-start message in each recipient's own locale. */
+    private void broadcastRoundStarted() {
+        if (!isMultiRoundMatch()) return;
+        for (Track track : new ArrayList<>(trackList)) {
+            for (TWPlayer member : track.getMembers()) {
+                if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
+                Player player = member.getPlayer();
+                player.sendMessage(Lang.c(player, "game.round_started",
+                        currentRound, roundPolicy.totalRounds()));
+            }
+        }
+    }
+
+    /** Broadcasts the finished-round result and the round-win score to every participant. */
+    private void broadcastRoundEnded(Track roundWinner) {
+        for (Track track : new ArrayList<>(trackList)) {
+            for (TWPlayer member : track.getMembers()) {
+                if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
+                Player player = member.getPlayer();
+                if (roundWinner != null) {
+                    player.sendMessage(Lang.c(player, "game.round_ended", roundsCompleted,
+                            Sidebar.colorNameComponent(player, roundWinner.getColor())));
+                }
+                player.sendMessage(Lang.c(player, "game.round_score", roundScoreLine(player)));
+            }
+        }
+    }
+
+    /** Renders all current lanes' round wins in lane order, localised for {@code viewer}. */
+    private Component roundScoreLine(Player viewer) {
+        Component line = Component.empty();
+        boolean first = true;
+        for (Track track : trackList) {
+            if (!first) line = line.append(Component.text(", ", NamedTextColor.GRAY));
+            first = false;
+            int wins = roundScoreboard.winsOf(track.getUUID());
+            line = line.append(Sidebar.colorNameComponent(viewer, track.getColor()))
+                    .append(Component.text(" " + wins, NamedTextColor.YELLOW));
+        }
+        return line;
+    }
+
+    /** Announces the overall champion before every lane is settled. */
+    private void broadcastChampion(Track champion) {
+        int wins = roundScoreboard.winsOf(champion.getUUID());
+        for (Track track : new ArrayList<>(trackList)) {
+            for (TWPlayer member : track.getMembers()) {
+                if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
+                Player player = member.getPlayer();
+                player.sendMessage(Lang.c(player, "game.round_champion",
+                        Sidebar.colorNameComponent(player, champion.getColor()), wins));
+            }
+        }
+    }
+
     /**
      * Whether the members of {@code deadTrack} should watch the rest of this
      * game instead of returning to the lobby immediately. Only true while the
@@ -666,12 +988,16 @@ public class Game {
      * still be alive. With just the winner left (or while the game is already
      * ending / cancelled) the old immediate-lobby behaviour is kept.
      *
+     * <p>Multi-round matches never send eliminated lanes to spectator mode:
+     * their players stay in the arena and are revived next round.</p>
+     *
      * <p>Called by {@link Track#closeTrack()} while the dead lane is still in
      * {@link #trackList} but already marked not alive, so it is excluded by
      * identity.</p>
      */
     public boolean shouldSpectateAfterElimination(Track deadTrack) {
         if (cancelled || cleanedUp || matchEnding) return false;
+        if (isMultiRoundMatch()) return false;
         int otherAliveTracks = 0;
         for (Track track : trackList) {
             if (track != deadTrack && track.isAlive()) otherAliveTracks++;
@@ -713,7 +1039,9 @@ public class Game {
     private void powerCreepSurvivors() {
         if (!modeDefinition.rulesetPolicy().powerCreepEnabled()) return;
         for (Track track : new ArrayList<>(trackList)) {
-            track.powerCreep();
+            // Lanes eliminated for the current round are still in trackList in a
+            // multi-round match but must not be power-crept until revived.
+            if (track.isAlive()) track.powerCreep();
         }
     }
 
@@ -758,7 +1086,14 @@ public class Game {
         try {
             for (Track track : snapshot) {
                 try {
-                    track.closeTrack();
+                    if (track.isAlive()) {
+                        track.closeTrack();
+                    } else {
+                        // Multi-round lane already out of the current round
+                        // while its players were still in the match: settle
+                        // them as losers now (no-op when already settled).
+                        track.finishMatch(false);
+                    }
                 } catch (RuntimeException ex) {
                     plugin.getLogger().warning("Could not close lane in '" + arenaName + "': " + ex);
                 }
@@ -836,11 +1171,14 @@ public class Game {
             }
         }
         preparationLobby = null;
-        // Tracks that never reached their normal close path (partial start or
-        // internal error) must still remove their entities and release players.
+        // Tracks that never reached their normal close path (partial start,
+        // internal error, or a lane eliminated only for the current round of a
+        // multi-round match) must still release any unsettled players and
+        // remove their entities. Track.abort() is idempotent: already settled
+        // lanes only clean their battlefield again.
         for (Track track : new ArrayList<>(trackList)) {
             try {
-                if (track.isAlive()) track.abort();
+                track.abort();
             } catch (RuntimeException ex) {
                 plugin.getLogger().warning("Track abort during cleanup failed in '" + arenaName + "': " + ex);
             }
@@ -884,7 +1222,11 @@ public class Game {
         return true;
     }
 
-    /** Winning lane id of a last-lane-standing result, or {@code null} when no lane won. */
+    /**
+     * Winning lane id of the match result: the last lane standing in a
+     * single-round match, or the round-wins champion in a multi-round match, or
+     * {@code null} when no lane won.
+     */
     public UUID getWinnerLaneId() {
         return winnerLaneId;
     }
@@ -932,7 +1274,9 @@ public class Game {
     public boolean isSummonProtected() {
         int protectionSeconds = Settings.getInt("game.summon_protection_seconds");
         if (protectionSeconds <= 0) return false;
-        return tickCounter - 1 < protectionSeconds * 4;
+        // roundStartTick is 1 for round 1 (identical to the old tickCounter - 1
+        // window) and is reset to the current tick at every multi-round reset.
+        return tickCounter - roundStartTick < protectionSeconds * 4;
     }
 
     /**
@@ -942,13 +1286,23 @@ public class Game {
     public int getSummonProtectionSecondsLeft() {
         int protectionSeconds = Settings.getInt("game.summon_protection_seconds");
         if (protectionSeconds <= 0) return 0;
-        int remainingTicks = protectionSeconds * 4 - (tickCounter - 1);
+        int remainingTicks = protectionSeconds * 4 - (tickCounter - roundStartTick);
         if (remainingTicks <= 0) return 0;
         return (remainingTicks + 3) / 4;
     }
 
+    /** Lane eliminations across the whole match (cumulative across rounds). */
     public int getEliminations() {
         return eliminations;
+    }
+
+    /**
+     * Lane eliminations in the current round only, used for the in-round stock
+     * refill speedup. Restarts at zero after every between-round reset;
+     * identical to {@link #getEliminations()} in a single-round match.
+     */
+    public int getRoundEliminations() {
+        return roundEliminations;
     }
 
     public List<Track> getTrackList() {

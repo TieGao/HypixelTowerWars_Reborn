@@ -44,6 +44,99 @@ All configuration files are located in `plugins/TowerWarsReborn/`.
 
 ---
 
+## ⚙️ Match Settings (`settings.yml`)
+
+`settings.yml` lives in `plugins/TowerWarsReborn/`. Read it live, then run `/towerwars config reload`, or use the
+comment-preserving `config` command:
+
+```text
+/towerwars config list
+/towerwars config get game.rounds
+/towerwars config set game.rounds 3
+```
+
+### `game.rounds` — multi-round matches
+
+| Key | Type | Default | Allowed | Takes effect |
+|-----|------|---------|---------|--------------|
+| `game.rounds` | integer | `1` | `1`–`9` | next queued match (`NEXT_GAME`) |
+
+- `1` (default) keeps the original single-round, last-lane-standing match
+  completely unchanged, including spectator mode for eliminated players.
+- `2`–`9` plays that many rounds in one match. The queue reads the value when it
+  builds its `GameModeDefinition` (`GameModeDefinition.builtin(...)` selects
+  `FixedRoundsPolicy(rounds)`; `rounds == 1` keeps `SingleRoundPolicy`), so a
+  change applies to queues created afterwards and never changes a running match.
+- `0`, `10`, negative and non-integer values are rejected by the schema guard
+  (`integer between 1 and 9`), both on file load and through `config set`.
+
+#### Round lifecycle (`game.rounds > 1`)
+
+1. **Round and match end conditions.** A round ends when
+   `RoundPolicy.isRoundOver(aliveTracks)` holds — with the built-in policy, as
+   soon as only one lane is still alive. The match ends when
+   `RoundPolicy.isMatchOver(roundsCompleted, aliveTracks)` holds after that
+   round is recorded: `game.rounds` rounds have been completed, or no lane is
+   left. The existing hard match limit (`game.max_game_seconds`), admin abort,
+   plugin disable and internal error still end the whole match immediately.
+2. **Between rounds.** When the match continues:
+   - The finished round is scored: the last surviving lane receives one round
+     win; a round nobody survives counts as completed without a winner.
+     `game.round_ended` and `game.round_score` are broadcast to every online
+     participant.
+   - Every lane still in the match is reset for the next round:
+     - **Cleared:** monsters (active, queued and kill displays), towers, active
+       skill effects (portals, fireballs, overcharge), power creep and per-track
+       monster summon-count bonuses, path cursor.
+     - **Restored:** `game.lives` lives, alive state, spawn teleport, full
+       health/hunger/saturation, adventure mode + flight, skill cooldown, the
+       summon-protection window (`game.summon_protection_seconds`) and the
+       first-income delay (`game.first_income_delay_seconds`).
+     - **Preserved:** team membership and `TeamState` (gold, income, shared
+       stock), personal stock (legacy 0.3 ruleset), inventory, selected skill
+       and the player's session. Players stay in `PLAYING`: they are **not**
+       sent to the lobby, are **not** put into spectator mode and do **not** get
+       their lobby snapshot restored between rounds.
+   - `game.round_started` is broadcast and the next round begins (summon
+     protection and the first-income delay apply again).
+3. **Forfeits are not revived.** `/towerwars leave`, a team member leaving, or
+   an expired reconnect grace removes that player/lane from the match for good,
+   so it cannot take part in later rounds. This also works when the lane was
+   already eliminated for the current round while waiting for the reset.
+   Eliminated players stay in the arena but cannot place towers, summon
+   monsters or cast skills until the next round starts. A player inside the
+   reconnect grace keeps their lane and economy across a round reset and resumes
+   in whichever round is current when they return.
+4. **Champion and final result.** The match clock is **not** reset between
+   rounds. When the match completes its rounds normally, the champion is the
+   lane still in the match with the most round wins. Ties are broken in this
+   order:
+   1. winner of the most recent round that had a winner;
+   2. highest remaining lives at match end;
+   3. earliest lane in the arena's `trackSpawns` order.
+
+   Forfeited lanes are not eligible. If no eligible lane won any round (for
+   example a force-started single lane that dies before winning one), there is
+   no champion and every remaining lane loses. The champion lane and its players
+   are written to the existing result (`Game#getWinnerLaneId()`,
+   `Game#getWinnerPlayerIds()`, `TowerWarsGameEndEvent#getWinnerLaneId()` /
+   `getWinnerPlayerIds()`, end reason `LAST_LANE_STANDING`); champion members
+   receive a win, every other lane still in the match receives a loss. The
+   champion is announced with `game.round_champion`.
+5. **Round-scoped counters.** Lane eliminations reported by snapshots and the
+   match-end event (`eliminations`) accumulate across the whole match, while the
+   in-round stock-refill speedup from eliminations restarts at zero after every
+   round reset. The full-price tower sale counter
+   (`economy.sell_full_price_uses_per_game`) is per match, not per round.
+   If every other team forfeits and only one lane remains, no walkover round is
+   awarded: that lane plays on alone until it is eliminated or the match clock
+   runs out (the existing timeout rules apply).
+
+The new broadcasts live in `lang/<locale>/game.yml` under `game.round_started`,
+`game.round_ended`, `game.round_score` and `game.round_champion`.
+
+---
+
 ## 🔐 Permissions Reference
 
 | Permission             | Default    | Description                                                                   |
