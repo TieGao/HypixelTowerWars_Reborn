@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.infrastructure.navigation;
 
-import io.github.pako25.towerWars.Arena.TWMob;
+import io.github.pako25.towerWars.arena.TWMob;
 import io.github.pako25.towerWars.application.navigation.NavigationResumeRules;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -20,9 +20,9 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
     private final ArrayList<Vector> path;
     private final Location trackSpawn;
     private final TWMob twMob;
-    private boolean hodiNazaj = false;
+    private boolean walkingBack = false;
     private double lastPathLeft = 0;
-    private int hodiNazajTimer = 0;
+    private int walkingBackTimer = 0;
     /** False until a vanilla path was successfully built and handed to the navigator. */
     private boolean navigationStarted = false;
 
@@ -149,7 +149,7 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
 
     public double getPathLeft() {
         if (navigation == null || !navigationStarted) return 0;
-        if (hodiNazaj) return lastPathLeft;
+        if (walkingBack) return lastPathLeft;
         Path currentPath = navigation.getPath();
         if (currentPath == null) return 0;
         List<Node> nodeList = currentPath.nodes;
@@ -198,8 +198,8 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
     }
 
     public void walkBackwards(int duration) {
-        if (hodiNazaj) {
-            hodiNazajTimer = duration;
+        if (walkingBack) {
+            walkingBackTimer = duration;
             return;
         }
 
@@ -227,7 +227,7 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
         //novi path za nazaj
         Path backwardsPath = createPathOrNull(nextNode.x, nextNode.y, nextNode.z);
         if (backwardsPath == null) {
-            hodiNazaj = false;
+            walkingBack = false;
             startNavigation();
             return;
         }
@@ -235,11 +235,11 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
         backwardsPath.nodes.addAll(previousNodes);
         navigation.moveTo(backwardsPath, Math.sqrt(twMob.getSpeed()));
 
-        hodiNazajTimer = duration;
-        hodiNazaj = true;
+        walkingBackTimer = duration;
+        walkingBack = true;
     }
 
-    public void idiNaprej() {
+    public void moveForward() {
         if (navigation == null || navigation.getPath() == null) {
             startNavigation();
             return;
@@ -365,24 +365,24 @@ public final class NmsPathNavigator implements io.github.pako25.towerWars.applic
         if (navigation != null) navigation.stop();
     }
 
-    public boolean isHodiNazaj() {
-        return hodiNazaj;
+    public boolean isWalkingBack() {
+        return walkingBack;
     }
 
     public double getLastPathLeft() {
         return lastPathLeft;
     }
 
-    public void setHodiNazaj(boolean hodiNazaj) {
-        this.hodiNazaj = hodiNazaj;
+    public void setWalkingBack(boolean walkingBack) {
+        this.walkingBack = walkingBack;
     }
 
-    public int getHodiNazajTimer() {
-        return hodiNazajTimer;
+    public int getWalkingBackTimer() {
+        return walkingBackTimer;
     }
 
-    public void decreaseHodiNazajTimer() {
-        hodiNazajTimer--;
+    public void decreaseWalkingBackTimer() {
+        walkingBackTimer--;
     }
 
     /**

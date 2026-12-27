@@ -3,8 +3,8 @@ package io.github.pako25.towerWars.content.tower;
 import io.github.pako25.towerWars.domain.tower.TowerDefinition;
 import io.github.pako25.towerWars.domain.tower.TowerRegistry;
 import io.github.pako25.towerWars.domain.tower.TowerTier;
-import io.github.pako25.towerWars.Tower.TowerSoundCue;
-import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.tower.TowerSoundCue;
+import io.github.pako25.towerWars.tower.TowerType;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -80,7 +80,7 @@ public final class TowerCatalog {
         String attackCue = "";
         try {
             TowerType builtin = TowerType.valueOf(id.toUpperCase(Locale.ROOT));
-            io.github.pako25.towerWars.Audio.SoundCue cue = TowerSoundCue.attackCueFor(builtin);
+            io.github.pako25.towerWars.audio.SoundCue cue = TowerSoundCue.attackCueFor(builtin);
             attackCue = cue == null ? "" : cue.id();
         } catch (IllegalArgumentException ignored) {
             // Custom towers provide their own sound cue through their definition.

@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.skill;
 
-import io.github.pako25.towerWars.Skill.SkillRules;
+import io.github.pako25.towerWars.skill.SkillRules;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

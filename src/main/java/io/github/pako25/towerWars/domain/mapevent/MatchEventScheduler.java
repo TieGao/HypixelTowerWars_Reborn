@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.domain.mapevent;
 
-import io.github.pako25.towerWars.GameManagment.MapEventRules;
+import io.github.pako25.towerWars.game.MapEventRules;
 
 import java.util.ArrayList;
 import java.util.HashMap;

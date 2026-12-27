@@ -1,9 +1,9 @@
 package io.github.pako25.towerWars.content.tower;
 
-import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.Tower.Tower;
-import io.github.pako25.towerWars.Tower.TowerSchemas.*;
-import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.arena.Track;
+import io.github.pako25.towerWars.tower.Tower;
+import io.github.pako25.towerWars.tower.TowerSchemas.*;
+import io.github.pako25.towerWars.tower.TowerType;
 import io.github.pako25.towerWars.domain.tower.TowerDefinition;
 import io.github.pako25.towerWars.domain.tower.TowerRegistry;
 import org.bukkit.Location;

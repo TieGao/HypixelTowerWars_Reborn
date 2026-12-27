@@ -1,8 +1,8 @@
 package io.github.pako25.towerWars.application.skill;
 
-import io.github.pako25.towerWars.Arena.TWMob;
-import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.arena.TWMob;
+import io.github.pako25.towerWars.arena.Track;
+import io.github.pako25.towerWars.player.TWPlayer;
 
 import java.util.ArrayList;
 import java.util.HashSet;

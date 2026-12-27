@@ -1,12 +1,12 @@
 package io.github.pako25.towerWars.content.mapevent;
 
-import io.github.pako25.towerWars.Arena.TWMob;
-import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.GameManagment.Game;
-import io.github.pako25.towerWars.GameManagment.MapEventRules;
-import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Tower.Tower;
+import io.github.pako25.towerWars.arena.TWMob;
+import io.github.pako25.towerWars.arena.Track;
+import io.github.pako25.towerWars.audio.SoundCue;
+import io.github.pako25.towerWars.game.Game;
+import io.github.pako25.towerWars.game.MapEventRules;
+import io.github.pako25.towerWars.player.TWPlayer;
+import io.github.pako25.towerWars.tower.Tower;
 import io.github.pako25.towerWars.domain.mapevent.MapEventContext;
 import io.github.pako25.towerWars.domain.mapevent.MapEventType;
 import io.github.pako25.towerWars.domain.mapevent.ScheduledEvent;

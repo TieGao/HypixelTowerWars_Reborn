@@ -21,7 +21,7 @@ public interface NavigationPort {
 
     void walkBackwards(int duration);
 
-    void idiNaprej();
+    void moveForward();
 
     void skipBlocks(int amount);
 
@@ -33,13 +33,13 @@ public interface NavigationPort {
     /** Stops the native path without touching any NMS type in callers. */
     void stopNavigation();
 
-    boolean isHodiNazaj();
+    boolean isWalkingBack();
 
     double getLastPathLeft();
 
-    void setHodiNazaj(boolean hodiNazaj);
+    void setWalkingBack(boolean walkingBack);
 
-    int getHodiNazajTimer();
+    int getWalkingBackTimer();
 
-    void decreaseHodiNazajTimer();
+    void decreaseWalkingBackTimer();
 }

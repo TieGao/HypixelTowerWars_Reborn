@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.domain.skill;
 
-import io.github.pako25.towerWars.Skill.SkillType;
+import io.github.pako25.towerWars.skill.SkillType;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

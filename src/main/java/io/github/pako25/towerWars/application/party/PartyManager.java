@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.application.party;
 
-import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.api.PartyDisbandCause;
 import io.github.pako25.towerWars.api.event.TowerWarsPartyCreateEvent;
 import io.github.pako25.towerWars.api.event.TowerWarsPartyDisbandEvent;

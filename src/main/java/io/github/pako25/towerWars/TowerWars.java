@@ -1,28 +1,28 @@
 package io.github.pako25.towerWars;
 
-import io.github.pako25.towerWars.Arena.AntiFire;
-import io.github.pako25.towerWars.Arena.ArenaChunkKeeper;
-import io.github.pako25.towerWars.Arena.ArenaWorlds;
-import io.github.pako25.towerWars.Audio.GameSounds;
+import io.github.pako25.towerWars.arena.AntiFire;
+import io.github.pako25.towerWars.arena.ArenaChunkKeeper;
+import io.github.pako25.towerWars.arena.ArenaWorlds;
+import io.github.pako25.towerWars.audio.GameSounds;
 import io.github.pako25.towerWars.bootstrap.PluginContext;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.config.Settings;
-import io.github.pako25.towerWars.Editor.ArenaEditor;
-import io.github.pako25.towerWars.Editor.EditorClickListener;
-import io.github.pako25.towerWars.GameManagment.ArenaBattlefieldCleaner;
-import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
-import io.github.pako25.towerWars.GameManagment.GameManager;
-import io.github.pako25.towerWars.GameManagment.PlayerStats;
-import io.github.pako25.towerWars.GameManagment.PreparationListener;
-import io.github.pako25.towerWars.GameManagment.SignManager;
+import io.github.pako25.towerWars.editor.ArenaEditor;
+import io.github.pako25.towerWars.editor.EditorClickListener;
+import io.github.pako25.towerWars.game.ArenaBattlefieldCleaner;
+import io.github.pako25.towerWars.game.AutoSummonManager;
+import io.github.pako25.towerWars.game.GameManager;
+import io.github.pako25.towerWars.game.PlayerStats;
+import io.github.pako25.towerWars.game.PreparationListener;
+import io.github.pako25.towerWars.game.SignManager;
 import io.github.pako25.towerWars.lang.Lang;
-import io.github.pako25.towerWars.Player.Commands.MainCommand;
-import io.github.pako25.towerWars.Player.Listeners.*;
-import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.player.Commands.MainCommand;
+import io.github.pako25.towerWars.player.Listeners.*;
+import io.github.pako25.towerWars.player.TWPlayer;
+import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.presentation.menu.MenuListener;
 import io.github.pako25.towerWars.presentation.hud.HighlightService;
-import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
+import io.github.pako25.towerWars.tower.ProjectileDespawnListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -58,7 +58,7 @@ public class TowerWars {
         // before arena worlds existed).
         registerEvents();
         try {
-            PlayerStats.initialiseDatabseConnection();
+            PlayerStats.initialiseDatabaseConnection();
         } catch (Exception e) {
             plugin.getLogger().severe("Can not initialise database connection! Stats won't be tracked.");
             PlayerStats.trackingEnabled = false;

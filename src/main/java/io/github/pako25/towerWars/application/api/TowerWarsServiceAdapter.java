@@ -1,11 +1,11 @@
 package io.github.pako25.towerWars.application.api;
 
-import io.github.pako25.towerWars.GameManagment.Game;
-import io.github.pako25.towerWars.GameManagment.GameManager;
-import io.github.pako25.towerWars.GameManagment.GameQueue;
-import io.github.pako25.towerWars.Player.PlayerSnapshot;
-import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.game.Game;
+import io.github.pako25.towerWars.game.GameManager;
+import io.github.pako25.towerWars.game.GameQueue;
+import io.github.pako25.towerWars.player.PlayerSnapshot;
+import io.github.pako25.towerWars.player.TWPlayer;
+import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.api.ArenaSnapshot;
 import io.github.pako25.towerWars.api.LaneSnapshot;
 import io.github.pako25.towerWars.api.MatchSnapshot;

@@ -1,11 +1,11 @@
 package io.github.pako25.towerWars.application.skill;
 
-import io.github.pako25.towerWars.Arena.MobType;
-import io.github.pako25.towerWars.Arena.TWMob;
-import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.GameManagment.Game;
-import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.arena.MobType;
+import io.github.pako25.towerWars.arena.TWMob;
+import io.github.pako25.towerWars.arena.Track;
+import io.github.pako25.towerWars.audio.SoundCue;
+import io.github.pako25.towerWars.game.Game;
+import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.content.skill.DamageDealer;
 import io.github.pako25.towerWars.content.skill.MessageSender;
 import io.github.pako25.towerWars.content.skill.ParticleSpawner;

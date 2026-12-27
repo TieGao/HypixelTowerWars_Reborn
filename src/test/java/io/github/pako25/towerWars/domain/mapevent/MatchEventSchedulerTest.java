@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.domain.mapevent;
 
-import io.github.pako25.towerWars.GameManagment.MapEventRules;
+import io.github.pako25.towerWars.game.MapEventRules;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

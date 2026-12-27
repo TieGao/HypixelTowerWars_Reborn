@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.application.skill;
 
-import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.domain.skill.SkillDefinition;
 import io.github.pako25.towerWars.domain.skill.SkillRegistry;
 import io.github.pako25.towerWars.lang.Lang;

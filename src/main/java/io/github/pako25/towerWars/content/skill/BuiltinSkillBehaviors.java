@@ -1,7 +1,7 @@
 package io.github.pako25.towerWars.content.skill;
 
-import io.github.pako25.towerWars.Audio.SoundCue;
-import io.github.pako25.towerWars.Skill.SkillRules;
+import io.github.pako25.towerWars.audio.SoundCue;
+import io.github.pako25.towerWars.skill.SkillRules;
 import io.github.pako25.towerWars.application.skill.FireballSkillHandler;
 import io.github.pako25.towerWars.application.skill.OverChargeBuffService;
 import io.github.pako25.towerWars.application.skill.PortalSkillHandler;

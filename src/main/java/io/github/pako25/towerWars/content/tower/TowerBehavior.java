@@ -1,7 +1,7 @@
 package io.github.pako25.towerWars.content.tower;
 
-import io.github.pako25.towerWars.Arena.TWMob;
-import io.github.pako25.towerWars.Tower.Tower;
+import io.github.pako25.towerWars.arena.TWMob;
+import io.github.pako25.towerWars.tower.Tower;
 
 import java.util.Set;
 

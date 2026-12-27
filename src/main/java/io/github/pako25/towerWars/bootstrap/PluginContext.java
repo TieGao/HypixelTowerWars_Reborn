@@ -1,18 +1,18 @@
 package io.github.pako25.towerWars.bootstrap;
 
-import io.github.pako25.towerWars.GameManagment.AutoSummonManager;
-import io.github.pako25.towerWars.GameManagment.GameManager;
-import io.github.pako25.towerWars.GameManagment.MapEventManager;
-import io.github.pako25.towerWars.GameManagment.SignManager;
-import io.github.pako25.towerWars.Player.PlayerSnapshot;
-import io.github.pako25.towerWars.Player.TWPlayer;
-import io.github.pako25.towerWars.Skill.SkillManager;
+import io.github.pako25.towerWars.game.AutoSummonManager;
+import io.github.pako25.towerWars.game.GameManager;
+import io.github.pako25.towerWars.game.MapEventManager;
+import io.github.pako25.towerWars.game.SignManager;
+import io.github.pako25.towerWars.player.PlayerSnapshot;
+import io.github.pako25.towerWars.player.TWPlayer;
+import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.api.TowerWarsService;
 import io.github.pako25.towerWars.application.api.TowerWarsServiceAdapter;
 import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
-import io.github.pako25.towerWars.Tower.ProjectileDespawnListener;
-import io.github.pako25.towerWars.Tower.Tower;
+import io.github.pako25.towerWars.tower.ProjectileDespawnListener;
+import io.github.pako25.towerWars.tower.Tower;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.content.mob.AbilityDispatcher;
 import io.github.pako25.towerWars.content.mob.AbilityRegistry;
@@ -216,7 +216,7 @@ public final class PluginContext implements AutoCloseable {
     /** Cross-wires collaborators that are created lazily after the game manager. */
     public void wire() {
         gameManager().bindCollaborators(signManager(), partyManager(), projectileDespawnListener());
-        io.github.pako25.towerWars.Arena.TWMob.bindAbilityDispatcher(abilityDispatcher);
+        io.github.pako25.towerWars.arena.TWMob.bindAbilityDispatcher(abilityDispatcher);
     }
 
     @Override
@@ -240,7 +240,7 @@ public final class PluginContext implements AutoCloseable {
         servicesRegistered = false;
         reconnectGraceService.clear();
         Tower.bindFactory(null);
-        io.github.pako25.towerWars.Arena.TWMob.bindAbilityDispatcher(null);
+        io.github.pako25.towerWars.arena.TWMob.bindAbilityDispatcher(null);
         towerFactory = null;
         mobRegistry = null;
         gameManager = null;

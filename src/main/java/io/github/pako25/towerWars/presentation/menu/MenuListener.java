@@ -1,6 +1,6 @@
 package io.github.pako25.towerWars.presentation.menu;
 
-import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.util.PdcKeys;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;

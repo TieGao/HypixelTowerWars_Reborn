@@ -1,7 +1,7 @@
 package io.github.pako25.towerWars.presentation.hud;
 
-import io.github.pako25.towerWars.Editor.ArenaEditor;
-import io.github.pako25.towerWars.Player.TWPlayer;
+import io.github.pako25.towerWars.editor.ArenaEditor;
+import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.domain.session.SessionState;

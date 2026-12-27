@@ -1,13 +1,13 @@
 package io.github.pako25.towerWars.application.skill;
 
-import io.github.pako25.towerWars.Arena.Track;
-import io.github.pako25.towerWars.Audio.SoundCue;
+import io.github.pako25.towerWars.arena.Track;
+import io.github.pako25.towerWars.audio.SoundCue;
 import io.github.pako25.towerWars.content.skill.SkillCastContext;
-import io.github.pako25.towerWars.GameManagment.Game;
-import io.github.pako25.towerWars.Player.DisplayNames;
-import io.github.pako25.towerWars.Skill.SkillRules;
-import io.github.pako25.towerWars.Tower.Tower;
-import io.github.pako25.towerWars.Tower.TowerType;
+import io.github.pako25.towerWars.game.Game;
+import io.github.pako25.towerWars.player.DisplayNames;
+import io.github.pako25.towerWars.skill.SkillRules;
+import io.github.pako25.towerWars.tower.Tower;
+import io.github.pako25.towerWars.tower.TowerType;
 import io.github.pako25.towerWars.lang.Lang;
 import org.bukkit.Location;
 import org.bukkit.Particle;
