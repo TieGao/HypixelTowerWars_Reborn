@@ -30,7 +30,7 @@ command.increaseincome.usage: "&cInvalid arguments. Use /towerwars increaseincom
 command.help:
   - "&eUse /{0} join <arena> [solo|team] to join a game"
   - "&eUse /{0} leave to leave a game"
-  - "&eUse /{0} party invite <player> to form a party, then /{0} party join <arena> to queue together"
+  - "&eUse /party invite <player> to form a shared party, then /party join towerwars [arena] [solo|team] to queue together"
   - "&eUse /{0} skill to choose your player skill"
   - "&eYou can check available arenas using /{0} arena list"
   - "&eUse /{0} arena configure <arena> to open the arena configurator (requires towerwars.configure)"

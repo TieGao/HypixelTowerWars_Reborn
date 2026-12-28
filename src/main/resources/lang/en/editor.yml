@@ -123,6 +123,7 @@ editor.options.tower_block.description:
 
 # --- Editor chat messages ---
 editor.arena.already_editing: "Someone is already configuring this arena."
+editor.arena.busy: "&cCould not enter the editor: ArcadeCore denied the editing lease (another session is active)."
 editor.arena.existing: "The arena already exists. You are editing an already existing arena."
 editor.arena.creating: "Creating a new arena '{0}'"
 editor.arena.saved: "Configuration saved."

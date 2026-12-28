@@ -9,6 +9,7 @@ teams.mode_solo: "单人"
 teams.mode_team: "队伍"
 # {0} = 该场地已有队列的模式名。
 teams.arena_other_mode: "&c该场地已有另一种模式的队列（{0}）。"
+teams.party_mode_conflict: "&c多人队伍只能以队伍模式排队。"
 teams.waiting_for_partner: "&e正在等待另一名玩家与你组队…"
 teams.countdown_canceled_odd: "&e人数为奇数，倒计时已取消，等待玩家两两配对。"
 teams.force_start_needs_pair: "&c队伍模式需偶数人数（至少 2 人）才能强制开局！"

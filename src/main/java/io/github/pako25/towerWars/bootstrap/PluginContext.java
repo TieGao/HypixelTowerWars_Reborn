@@ -4,7 +4,6 @@ import io.github.pako25.towerWars.game.AutoSummonManager;
 import io.github.pako25.towerWars.game.GameManager;
 import io.github.pako25.towerWars.game.MapEventManager;
 import io.github.pako25.towerWars.game.SignManager;
-import io.github.pako25.towerWars.player.PlayerSnapshot;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.api.TowerWarsService;
@@ -22,9 +21,12 @@ import io.github.pako25.towerWars.content.tower.TowerFactory;
 import io.github.pako25.towerWars.application.status.StatusEffectService;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
-import io.github.pako25.towerWars.application.party.PartyManager;
+import io.github.pako25.towerWars.application.lobby.ArcadeGateway;
+import io.github.pako25.towerWars.application.lobby.CoreArcadeGateway;
+import io.github.pako25.towerWars.application.lobby.TowerWarsArcadeGame;
 import io.github.pako25.towerWars.domain.mob.MobRegistry;
 import io.github.pako25.towerWars.domain.tower.TowerRegistry;
+import io.github.arcadecore.api.ArcadeApi;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -47,7 +49,7 @@ public final class PluginContext implements AutoCloseable {
 
     private final JavaPlugin plugin;
     private final BukkitEventBridge eventBridge;
-    private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService = new PlayerSessionService<>();
+    private final PlayerSessionService<TWPlayer, Object> sessionService = new PlayerSessionService<>();
     private final ReconnectGraceService reconnectGraceService;
     private final AbilityRegistry abilityRegistry = AbilityRegistry.builtin();
     private final AbilityDispatcher abilityDispatcher = new AbilityDispatcher(abilityRegistry);
@@ -60,7 +62,9 @@ public final class PluginContext implements AutoCloseable {
     private AutoSummonManager autoSummonManager;
     private MapEventManager mapEventManager;
     private SignManager signManager;
-    private PartyManager partyManager;
+    private ArcadeApi arcadeApi;
+    private ArcadeGateway arcade;
+    private TowerWarsArcadeGame arcadeGame;
     private ProjectileDespawnListener projectileDespawnListener;
     private TowerWarsServiceAdapter towerWarsService;
     private boolean servicesRegistered;
@@ -106,8 +110,8 @@ public final class PluginContext implements AutoCloseable {
         return plugin;
     }
 
-    /** Instance-owned registry of player sessions and pending lobby snapshots. */
-    public PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService() {
+    /** Instance-owned registry of player sessions (lobby snapshots live in ArcadeCore). */
+    public PlayerSessionService<TWPlayer, Object> sessionService() {
         return sessionService;
     }
 
@@ -159,7 +163,7 @@ public final class PluginContext implements AutoCloseable {
 
     /** Unified join/leave/force-start application service. */
     public MatchService matchService() {
-        if (matchService == null) matchService = new MatchService(gameManager());
+        if (matchService == null) matchService = new MatchService(gameManager(), arcade(), sessionService());
         return matchService;
     }
 
@@ -183,9 +187,30 @@ public final class PluginContext implements AutoCloseable {
         return signManager;
     }
 
-    public PartyManager partyManager() {
-        if (partyManager == null) partyManager = PartyManager.getInstance();
-        return partyManager;
+    /**
+     * Shared ArcadeCore gateway. Loaded lazily from Bukkit's services manager;
+     * {@code plugin.yml} declares {@code depend: [ArcadeCore]} so the provider
+     * is always present in production. Returns {@code null} only when Core is
+     * missing (e.g. isolated unit environments).
+     */
+    public synchronized ArcadeGateway arcade() {
+        if (arcade == null) {
+            ArcadeApi api = arcadeApi != null ? arcadeApi : Bukkit.getServicesManager().load(ArcadeApi.class);
+            if (api != null) {
+                arcadeApi = api;
+                arcade = new CoreArcadeGateway(api);
+            }
+        }
+        return arcade;
+    }
+
+    /** ArcadeCore registration callbacks for TowerWars (lazy; null without Core). */
+    public synchronized TowerWarsArcadeGame towerWarsArcadeGame() {
+        if (arcadeGame == null && arcade() != null) {
+            arcadeGame = new TowerWarsArcadeGame(gameManager(), skillManager(), autoSummonManager(),
+                    reconnectGraceService(), sessionService(), matchService());
+        }
+        return arcadeGame;
     }
 
     public ProjectileDespawnListener projectileDespawnListener() {
@@ -210,12 +235,45 @@ public final class PluginContext implements AutoCloseable {
         if (servicesRegistered) return;
         Bukkit.getServicesManager().register(TowerWarsService.class, towerWarsService(), plugin,
                 org.bukkit.plugin.ServicePriority.Normal);
+        ArcadeApi api = arcadeApi != null ? arcadeApi : Bukkit.getServicesManager().load(ArcadeApi.class);
+        if (api != null) {
+            arcadeApi = api;
+            TowerWarsArcadeGame game = towerWarsArcadeGame();
+            if (game != null) {
+                api.games().register(game);
+                game.markRegistered(true);
+            }
+        } else {
+            plugin.getLogger().warning("ArcadeCore API not found: TowerWars will not appear in the lobby selector.");
+        }
         servicesRegistered = true;
+    }
+
+    /**
+     * Seeds TowerWars lobby sessions for players already online when the game
+     * registers (plugin /reload). Called after the stats repository is ready so
+     * a seeded session does not cache an empty stats snapshot. Core's own
+     * {@code onLobbyJoin} callbacks remain idempotent.
+     */
+    public void seedOnlineLobbySessions() {
+        TowerWarsArcadeGame game = towerWarsArcadeGame();
+        ArcadeApi api = arcadeApi;
+        if (game == null || api == null) return;
+        for (org.bukkit.entity.Player online : Bukkit.getOnlinePlayers()) {
+            try {
+                if (api.leases().leaseOf(online.getUniqueId()).isEmpty()) {
+                    game.onLobbyJoin(online);
+                }
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Could not seed TowerWars lobby session for "
+                        + online.getName() + ": " + ex);
+            }
+        }
     }
 
     /** Cross-wires collaborators that are created lazily after the game manager. */
     public void wire() {
-        gameManager().bindCollaborators(signManager(), partyManager(), projectileDespawnListener());
+        gameManager().bindCollaborators(signManager(), arcade(), projectileDespawnListener());
         io.github.pako25.towerWars.arena.TWMob.bindAbilityDispatcher(abilityDispatcher);
     }
 
@@ -226,6 +284,14 @@ public final class PluginContext implements AutoCloseable {
         // before close() is invoked.
         sessionService.clear();
         TWPlayer.bindSessionService(null);
+        if (arcadeApi != null && arcadeGame != null) {
+            try {
+                arcadeApi.games().unregister(ArcadeGateway.GAME_ID);
+            } catch (RuntimeException ignored) {
+                // Core may already be disabled; its registry owns its own lifecycle.
+            }
+            arcadeGame.markRegistered(false);
+        }
         if (towerWarsService != null) {
             // ServicesManager also unregisters a plugin's services when the
             // plugin is disabled; unregister explicitly so a disable/enable
@@ -249,13 +315,14 @@ public final class PluginContext implements AutoCloseable {
         autoSummonManager = null;
         mapEventManager = null;
         signManager = null;
-        partyManager = null;
+        arcadeGame = null;
+        arcade = null;
+        arcadeApi = null;
         projectileDespawnListener = null;
         towerWarsService = null;
         GameManager.resetInstance();
         SkillManager.resetInstance();
         AutoSummonManager.resetInstance();
-        PartyManager.resetInstance();
         ProjectileDespawnListener.resetInstance();
         current = null;
     }

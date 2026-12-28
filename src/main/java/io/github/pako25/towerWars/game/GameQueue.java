@@ -17,7 +17,6 @@ import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
@@ -54,7 +53,6 @@ public class GameQueue {
     private final GameManager gameManager;
 
     private final ArrayList<TWPlayer> players = new ArrayList<>();
-    private Location lobbyLocation;
     private BukkitTask countdownTimer;
     private int countdown = 0;
 
@@ -64,19 +62,6 @@ public class GameQueue {
         this.gameManager = gameManager;
 
         FileConfiguration cfg = CustomConfig.getFileConfiguration(arenaName);
-        List<?> locationRaw = cfg.getList("lobbyLocation");
-        String worldName = cfg.getString("worldName");
-
-        if (locationRaw == null || locationRaw.size() != 3 || worldName == null) {
-            lobbyLocation = null;
-        } else {
-            try {
-                lobbyLocation = new Location(CustomConfig.getPlugin().getServer().getWorld(worldName), (int) locationRaw.get(0), (int) locationRaw.get(1), (int) locationRaw.get(2));
-            } catch (Exception e) {
-                CustomConfig.getPlugin().getLogger().severe("Error in parsing world location.");
-                player.getPlayer().sendMessage(Lang.c(player.getPlayer(), "common.error"));
-            }
-        }
 
         List<?> spawnsRaw = cfg.getList("trackSpawns");
         if (spawnsRaw == null)
@@ -175,7 +160,9 @@ public class GameQueue {
             players.remove(twPlayer);
             twPlayer.setInLobby(false);
             twPlayer.clearBossBar();
-            twPlayer.restoreSessionSnapshot();
+            // The player left the queue voluntarily: release TowerWars' lease so
+            // ArcadeCore restores the lobby baseline and returns them to the lobby.
+            twPlayer.releaseLeaseForQueueExit();
             if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
                 twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.left"));
             }
@@ -213,13 +200,8 @@ public class GameQueue {
         players.add(twPlayer);
         sendPlayerJoinMessage(twPlayer);
 
-        // Capture the complete pre-session state before any lobby item,
-        // teleport or game-mode change touches this player.
-        twPlayer.captureSessionSnapshot();
-        twPlayer.setLocationBeforeGame(twPlayer.getPlayer().getLocation());
-        if (lobbyLocation != null) {
-            twPlayer.getPlayer().teleport(lobbyLocation.clone().add(0, 2, 0));
-        }
+        // ArcadeCore already captured the lobby baseline and owns the lobby
+        // world/HUD. The player stays in the shared lobby while queued.
         twPlayer.getPlayer().setGameMode(GameMode.ADVENTURE);
         twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
         giveLobbyItems(twPlayer);
@@ -254,7 +236,7 @@ public class GameQueue {
         for (TWPlayer twPlayer : new ArrayList<>(players)) {
             twPlayer.setInLobby(false);
             twPlayer.clearBossBar();
-            twPlayer.restoreSessionSnapshot();
+            twPlayer.releaseLeaseForQueueExit();
         }
         players.clear();
     }

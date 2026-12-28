@@ -9,6 +9,7 @@ teams.mode_solo: "Solo"
 teams.mode_team: "Team"
 # {0} = mode name of the existing queue in this arena.
 teams.arena_other_mode: "&cThis arena already has a queue in another mode ({0})."
+teams.party_mode_conflict: "&cA multi-player party can only queue in team mode."
 teams.waiting_for_partner: "&eWaiting for another player to pair with you..."
 teams.countdown_canceled_odd: "&ePlayer count is odd — the countdown was canceled. Waiting for players to pair up."
 teams.force_start_needs_pair: "&cTeam mode needs an even number of players (at least 2) to force start!"

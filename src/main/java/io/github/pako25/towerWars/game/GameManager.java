@@ -14,7 +14,7 @@ import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
-import io.github.pako25.towerWars.application.party.PartyManager;
+import io.github.pako25.towerWars.application.lobby.ArcadeGateway;
 import io.github.pako25.towerWars.tower.ProjectileDespawnListener;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -40,7 +40,7 @@ public class GameManager {
     private final Map<String, GameQueue> queue = new HashMap<>();
     private final JavaPlugin plugin;
     private SignManager signManager;
-    private PartyManager partyManager;
+    private ArcadeGateway arcade;
     private ProjectileDespawnListener projectileDespawnListener;
     /** Arenas currently owned by an open editor session. */
     private final Set<String> editingArenas = new HashSet<>();
@@ -80,10 +80,10 @@ public class GameManager {
     }
 
     /** Wired once by the composition root after all instances exist. */
-    public void bindCollaborators(SignManager signManager, PartyManager partyManager,
+    public void bindCollaborators(SignManager signManager, ArcadeGateway arcade,
                                   ProjectileDespawnListener projectileDespawnListener) {
         this.signManager = signManager;
-        this.partyManager = partyManager;
+        this.arcade = arcade;
         this.projectileDespawnListener = projectileDespawnListener;
     }
 
@@ -91,8 +91,28 @@ public class GameManager {
         return signManager;
     }
 
-    public PartyManager getPartyManager() {
-        return partyManager;
+    /** Shared ArcadeCore gateway (party snapshot, leases). */
+    public ArcadeGateway getArcade() {
+        return arcade;
+    }
+
+    /** Shared Core party members of a player (singleton list when solo). */
+    public List<UUID> partyMembersOf(UUID playerId) {
+        return arcade == null ? List.of() : arcade.partyMembers(playerId);
+    }
+
+    /**
+     * Orders the queue for team assignment using the shared ArcadeCore party
+     * membership. Full Core parties are moved to the front so
+     * {@code TeamRules.partition} keeps each of them on one lane.
+     */
+    public List<TWPlayer> orderForTeams(List<TWPlayer> queueOrder, TeamMode mode, int teamSize) {
+        if (queueOrder == null) return new ArrayList<>();
+        if (mode != TeamMode.TEAM || teamSize < 2) return new ArrayList<>(queueOrder);
+        return io.github.pako25.towerWars.team.PartyRules.orderForTeams(queueOrder, twPlayer -> {
+            if (twPlayer == null || twPlayer.getPlayer() == null || arcade == null) return null;
+            return arcade.partyIdOf(twPlayer.getPlayer().getUniqueId());
+        }, teamSize);
     }
 
     public ProjectileDespawnListener getProjectileDespawnListener() {
@@ -130,68 +150,9 @@ public class GameManager {
     // Joining / leaving
     // ------------------------------------------------------------------
 
-    /**
-     * Legacy entry point used by signs: joins the queue that is already waiting
-     * for this arena, or the default mode when the arena has no queue yet.
-     */
-    public boolean joinQueue(TWPlayer twPlayer, String arenaName) {
-        GameQueue existing = getQueueForArena(arenaName);
-        TeamMode mode = existing != null ? existing.getMode() : resolveDefaultMode();
-        return joinQueue(twPlayer, arenaName, mode);
-    }
-
-    public boolean joinQueue(TWPlayer twPlayer, String arenaName, TeamMode mode) {
-        if (twPlayer == null) return false;
-        // Single gate: every command, sign and party path must start from a
-        // completely idle session. This is the one place that decides whether
-        // a player may enter a queue, so cross-session state stacking
-        // (inGame + inLobby, preparing + queued, editor + queue) is impossible.
-        if (!twPlayer.isIdle()) {
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.already_in_game"));
-            return false;
-        }
-        if (mode == null) mode = TeamMode.SOLO;
-        if (mode == TeamMode.TEAM && !isTeamModeEnabled()) {
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.disabled"));
-            return false;
-        }
-
-        if (!(arenaExists(arenaName) && isArenaFree(arenaName))) {
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
-            return false;
-        }
-
-        if (isPlayerInQueue(twPlayer)) {
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.already_in_queue"));
-            return false;
-        }
-
-        // One arena = one mode: a solo queue blocks a team queue for the same
-        // arena and vice versa.
-        GameQueue otherModeQueue = getQueueForArena(arenaName);
-        if (otherModeQueue != null && otherModeQueue.getMode() != mode) {
-            Component modeName = Lang.c(twPlayer.getPlayer(),
-                    otherModeQueue.getMode() == TeamMode.TEAM ? "teams.mode_team" : "teams.mode_solo");
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.arena_other_mode", modeName));
-            return false;
-        }
-
-        String key = GameQueue.queueKey(arenaName, mode);
-        if (!queue.containsKey(key)) {
-            //ustvari novi element v queue (arena + mode, player)
-            queue.put(key, new GameQueue(arenaName, mode, twPlayer, this));
-        } else {
-            //doda playera v corresponding queue element
-            GameQueue q = queue.get(key);
-            q.addPlayer(twPlayer);
-            if (q.isFull()) {
-                startGame(key);
-                queue.remove(key);
-            }
-        }
-        if (signManager != null) signManager.updateSigns();
-        return true;
-    }
+    // Queue entry always goes through MatchService: it validates the shared
+    // ArcadeCore party snapshot, atomically acquires the core lease and then
+    // appends the whole batch below. There is no lease-less single joinQueue.
 
     public void leaveQueue(TWPlayer twPlayer) {
         SessionState state = twPlayer.state();
@@ -233,15 +194,16 @@ public class GameManager {
     }
 
     /**
-     * Atomically queues a whole party. All members are validated before the
-     * first one is touched, so a partial failure can never split a party
-     * between the lobby and the queue.
+     * Appends a validated batch whose ArcadeCore QUEUED leases have already
+     * been acquired by {@link io.github.pako25.towerWars.application.match.MatchService}.
+     * All members are validated before the first one is touched, so a partial
+     * failure can never split a party between the lobby and the queue.
      *
      * @return null on success, otherwise the UUID of the first member that
      *         cannot join (or a synthetic UUID of the leader when the arena
      *         itself became unavailable)
      */
-    public UUID joinQueueBatch(List<TWPlayer> members, String arenaName, TeamMode mode) {
+    public UUID joinQueueBatch(List<TWPlayer> members, String arenaName, TeamMode mode, UUID ticketId) {
         if (members == null || members.isEmpty()) return null;
         for (TWPlayer member : members) {
             if (member == null) {
@@ -249,6 +211,9 @@ public class GameManager {
                 return first == null || first.getPlayer() == null ? UUID.randomUUID() : first.getPlayer().getUniqueId();
             }
             if (!member.isIdle()) return member.getPlayer().getUniqueId();
+        }
+        if (mode == TeamMode.TEAM && !isTeamModeEnabled()) {
+            return members.get(0).getPlayer().getUniqueId();
         }
         if (!arenaExists(arenaName) || !isArenaFree(arenaName)) {
             return members.get(0).getPlayer().getUniqueId();
@@ -259,10 +224,10 @@ public class GameManager {
         }
         List<TWPlayer> joined = new ArrayList<>();
         for (TWPlayer member : members) {
-            if (!joinQueue(member, arenaName, mode)) {
+            if (!appendToQueue(member, arenaName, mode)) {
                 for (TWPlayer prior : joined) {
                     try {
-                        leaveQueue(prior);
+                        removeFromQueueOnly(prior);
                     } catch (RuntimeException ignored) {
                     }
                 }
@@ -271,20 +236,81 @@ public class GameManager {
             joined.add(member);
         }
         // A full queue can synchronously start (or fail to start) a game. Treat
-        // anyone who ended up neither queued nor in preparation/game as a
-        // failed batch rather than reporting a false success to the party.
+        // anyone who ended up idle as a failed batch rather than reporting a
+        // false success to the party.
         for (TWPlayer member : members) {
-            if (!member.isInLobby() && !member.isPreparing() && !member.isInGame()) {
+            if (member.isIdle()) {
                 for (TWPlayer prior : joined) {
                     try {
-                        leaveQueue(prior);
+                        removeFromQueueOnly(prior);
                     } catch (RuntimeException ignored) {
                     }
                 }
                 return member.getPlayer() == null ? UUID.randomUUID() : member.getPlayer().getUniqueId();
             }
         }
+        if (signManager != null) signManager.updateSigns();
         return null;
+    }
+
+    /**
+     * Adds one member to its queue (creating it when needed) and starts a full
+     * queue. The caller has already validated everything and holds the Core
+     * lease; this method never releases leases itself.
+     */
+    private boolean appendToQueue(TWPlayer twPlayer, String arenaName, TeamMode mode) {
+        if (twPlayer == null || !twPlayer.isIdle() || mode == null) return false;
+        if (mode == TeamMode.TEAM && !isTeamModeEnabled()) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.disabled"));
+            return false;
+        }
+        if (!(arenaExists(arenaName) && isArenaFree(arenaName))) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
+            return false;
+        }
+        if (isPlayerInQueue(twPlayer)) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.already_in_queue"));
+            return false;
+        }
+        GameQueue otherModeQueue = getQueueForArena(arenaName);
+        if (otherModeQueue != null && otherModeQueue.getMode() != mode) {
+            Component modeName = Lang.c(twPlayer.getPlayer(),
+                    otherModeQueue.getMode() == TeamMode.TEAM ? "teams.mode_team" : "teams.mode_solo");
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.arena_other_mode", modeName));
+            return false;
+        }
+        String key = GameQueue.queueKey(arenaName, mode);
+        if (!queue.containsKey(key)) {
+            queue.put(key, new GameQueue(arenaName, mode, twPlayer, this));
+        } else {
+            GameQueue q = queue.get(key);
+            if (q.isFull()) {
+                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
+                return false;
+            }
+            q.addPlayer(twPlayer);
+            if (q.isFull()) {
+                startGame(key);
+                queue.remove(key);
+            }
+        }
+        return true;
+    }
+
+    /** Removes a queued member without releasing its Core lease (batch rollback). */
+    private void removeFromQueueOnly(TWPlayer twPlayer) {
+        if (twPlayer == null) return;
+        Iterator<Map.Entry<String, GameQueue>> iterator = queue.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, GameQueue> entry = iterator.next();
+            GameQueue q = entry.getValue();
+            GameQueue.class.getName(); // keep import usage stable
+            if (q.getPlayers().remove(twPlayer)) {
+                twPlayer.setInLobby(false);
+                twPlayer.clearBossBar();
+                if (q.isEmpty()) iterator.remove();
+            }
+        }
     }
 
     private void leavePreparation(TWPlayer twPlayer) {
@@ -366,7 +392,8 @@ public class GameManager {
                 try {
                     twPlayer.abortGame();
                 } catch (RuntimeException abortFailure) {
-                    twPlayer.restoreSessionSnapshot();
+                    plugin.getLogger().warning("Abort cleanup failed for " + twPlayer.getPlayer().getName()
+                            + ": " + abortFailure);
                 }
                 if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
@@ -406,7 +433,8 @@ public class GameManager {
                 try {
                     twPlayer.abortGame();
                 } catch (RuntimeException abortFailure) {
-                    twPlayer.restoreSessionSnapshot();
+                    plugin.getLogger().warning("Abort cleanup failed for " + twPlayer.getPlayer().getName()
+                            + ": " + abortFailure);
                 }
                 if (twPlayer.getPlayer().isOnline()) {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
@@ -492,6 +520,12 @@ public class GameManager {
         if (expected == null) return;
         boolean removedMatch = gamesById.remove(expected.getMatchId(), expected);
         boolean releasedSlot = slotAllocator.release(expected.getArenaSlot(), expected.getMatchId());
+        if (arcade != null) {
+            // Safety net: any end path (normal, timeout, admin abort, shutdown)
+            // releases leases still bound to this match. Players already
+            // released individually are unaffected.
+            arcade.releaseMatch(expected.getMatchId());
+        }
         if (removedMatch || releasedSlot) {
             if (signManager != null) signManager.updateSigns();
         }

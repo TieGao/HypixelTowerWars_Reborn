@@ -2,6 +2,7 @@ name: TowerWarsReborn
 version: '${version}'
 main: io.github.pako25.towerWars.Main
 api-version: '1.21.4'
+depend: [ArcadeCore]
 commands:
   towerwars:
     description: Main command for TowerWars

@@ -34,9 +34,14 @@ configurations {
     }
 }
 
+// ArcadeCore API jar (shared lobby / party / lease layer). Compile-time only:
+// the plugin declares `depend: [ArcadeCore]` and never shades these classes.
+def arcadeCoreJar = file('G:/HypixelZombies/ArcadeCore/dist/ArcadeCore-0.1.0.jar')
+
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     paperweight.paperDevBundle("1.21.4-R0.1-SNAPSHOT")
+    compileOnly files(arcadeCoreJar)
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
     testImplementation("org.junit.platform:junit-platform-launcher:1.11.3")
@@ -46,6 +51,7 @@ dependencies {
     // Pure-JVM API tests construct Bukkit Event/Cancellable instances (never a
     // server). paper-api is already resolved for compileOnly and cached.
     testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") { transitive = false }
+    testImplementation files(arcadeCoreJar)
 
     // Deliberately small, paperweight-free runtime used by the pluginTest JavaExec
     // task. It only needs the project outputs plus JUnit, SnakeYAML and SQLite.
@@ -54,6 +60,7 @@ dependencies {
     pluginTestRuntime("org.yaml:snakeyaml:2.2")
     pluginTestRuntime("org.xerial:sqlite-jdbc:3.47.0.0")
     pluginTestRuntime("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") { transitive = false }
+    pluginTestRuntime files(arcadeCoreJar)
 }
 
 tasks {

@@ -16,5 +16,7 @@ public enum JoinResult {
     MEMBER_BUSY,
     /** A third-party plugin cancelled the join through TowerWarsPlayerJoinQueueEvent. */
     CANCELLED,
+    /** A multi-player Core party can only queue in team mode, not as solo lanes. */
+    PARTY_MODE_CONFLICT,
     INTERNAL_ERROR
 }

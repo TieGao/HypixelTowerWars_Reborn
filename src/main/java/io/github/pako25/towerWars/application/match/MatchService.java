@@ -1,16 +1,21 @@
 package io.github.pako25.towerWars.application.match;
 
-import io.github.pako25.towerWars.game.GameManager;
-import io.github.pako25.towerWars.game.GameQueue;
-import io.github.pako25.towerWars.player.TWPlayer;
+import io.github.arcadecore.api.LeaseAcquireResult;
+import io.github.arcadecore.api.LeaseDenial;
+import io.github.arcadecore.api.PartySnapshot;
+import io.github.pako25.towerWars.application.event.GameEvents;
+import io.github.pako25.towerWars.application.lobby.ArcadeGateway;
+import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.api.GameMode;
 import io.github.pako25.towerWars.api.event.TowerWarsPlayerJoinQueueEvent;
 import io.github.pako25.towerWars.application.api.ApiSnapshots;
-import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.match.JoinOutcome;
 import io.github.pako25.towerWars.domain.match.JoinResult;
 import io.github.pako25.towerWars.domain.match.JoinSource;
+import io.github.pako25.towerWars.game.GameManager;
+import io.github.pako25.towerWars.game.GameQueue;
+import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
 
@@ -22,39 +27,62 @@ import java.util.function.Predicate;
 /**
  * Single application entry point for joining, leaving and force-starting matches.
  *
- * <p>Commands, signs, party joins and future API consumers all route through
- * here, so permission checks, the idle invariant and arena/mode gates are
- * evaluated in one place and returned as a structured {@link JoinOutcome}.</p>
+ * <p>Commands, signs, Core party joins, the lobby selector and future API
+ * consumers all route through here, so permission checks, the idle invariant,
+ * arena/mode gates, the shared ArcadeCore party snapshot and the atomic lease
+ * acquisition are evaluated in one place.</p>
  */
 public final class MatchService {
 
     private final GameManager gameManager;
+    private final ArcadeGateway arcade;
+    private final PlayerSessionService<TWPlayer, ?> sessions;
 
-    public MatchService(GameManager gameManager) {
+    public MatchService(GameManager gameManager, ArcadeGateway arcade,
+                        PlayerSessionService<TWPlayer, ?> sessions) {
         this.gameManager = gameManager;
-    }
-
-    public JoinOutcome join(TWPlayer player, JoinSource source, String arenaName, TeamMode mode) {
-        return join(List.of(player), source, arenaName, mode);
+        this.arcade = arcade;
+        this.sessions = sessions;
     }
 
     /**
-     * Atomically evaluates and executes a single or party queue join.
-     *
-     * @return {@link JoinOutcome#SUCCESS} or the first failing reason; for
-     *         batch failures {@link JoinOutcome#failedMember()} identifies the
-     *         offending member when available
+     * Convenience entry used by signs and {@code /towerwars join}: resolves the
+     * initiator's current Core party snapshot and delegates to
+     * {@link #join(PartySnapshot, TWPlayer, JoinSource, String, TeamMode)}.
      */
-    public JoinOutcome join(List<TWPlayer> members, JoinSource source, String arenaName, TeamMode mode) {
-        if (members == null || members.isEmpty()) return JoinOutcome.failure(JoinResult.INTERNAL_ERROR);
-        TWPlayer leader = members.get(0);
-        if (leader == null || leader.getPlayer() == null) return JoinOutcome.failure(JoinResult.INTERNAL_ERROR);
-        for (TWPlayer member : members) {
-            if (member == null || member.getPlayer() == null) {
-                return JoinOutcome.memberFailure(JoinResult.MEMBER_OFFLINE,
-                        leader.getPlayer().getUniqueId());
-            }
+    public JoinOutcome join(TWPlayer player, JoinSource source, String arenaName, TeamMode mode) {
+        if (player == null || player.getPlayer() == null) {
+            return JoinOutcome.failure(JoinResult.INTERNAL_ERROR);
         }
+        return join(arcade.partyOf(player.getPlayer().getUniqueId()), player, source, arenaName, mode);
+    }
+
+    /**
+     * Atomically evaluates and executes a single or whole-party queue join.
+     *
+     * <p>The supplied {@link PartySnapshot} is authoritative: every member is
+     * resolved to an online TowerWars session, validated together and leased
+     * together through ArcadeCore. A failed lease or validation writes nothing
+     * to any queue.</p>
+     *
+     * @param party     immutable Core party snapshot (solo snapshot for a solo player)
+     * @param initiator the requesting player (party leader or solo player)
+     * @return {@link JoinOutcome#SUCCESS} or the first failing reason
+     */
+    public JoinOutcome join(PartySnapshot party, TWPlayer initiator, JoinSource source,
+                            String arenaName, TeamMode mode) {
+        if (party == null || initiator == null || initiator.getPlayer() == null) {
+            return JoinOutcome.failure(JoinResult.INTERNAL_ERROR);
+        }
+        List<TWPlayer> members = new ArrayList<>(party.members().size());
+        for (UUID memberId : party.members()) {
+            TWPlayer member = sessions.get(memberId);
+            if (member == null || member.getPlayer() == null || !member.getPlayer().isOnline()) {
+                return JoinOutcome.memberFailure(JoinResult.MEMBER_OFFLINE, memberId);
+            }
+            members.add(member);
+        }
+        TWPlayer leader = members.get(0);
 
         GameQueue existing = gameManager.getQueueForArena(arenaName);
         TeamMode resolvedMode;
@@ -62,11 +90,17 @@ public final class MatchService {
             resolvedMode = mode;
         } else if (existing != null) {
             // Signs omit the mode and must join an already-waiting queue in
-            // whatever mode that queue chose (legacy 2-arg joinQueue behaviour).
+            // whatever mode that queue chose.
             resolvedMode = existing.getMode();
+        } else if (party.inParty()) {
+            resolvedMode = TeamMode.TEAM;
         } else {
             resolvedMode = gameManager.resolveDefaultMode();
         }
+        if (party.inParty() && resolvedMode == TeamMode.SOLO) {
+            return JoinOutcome.failure(JoinResult.PARTY_MODE_CONFLICT);
+        }
+
         boolean alreadyInQueue = false;
         List<Boolean> idleFlags = new ArrayList<>(members.size());
         for (TWPlayer member : members) {
@@ -85,14 +119,10 @@ public final class MatchService {
                 gameManager.isArenaFree(arenaName),
                 alreadyInQueue, modeConflict, freeSlots,
                 gameManager.isTeamModeEnabled(),
-                leader.getPlayer()::hasPermission,
+                initiator.getPlayer()::hasPermission,
                 idleFlags);
         if (!outcome.isSuccess()) return outcome;
 
-        // Cancellable API event: fired after every gate passed and before any
-        // queue entry, snapshot or lobby state is touched. For a party join the
-        // event is fired for every member up front, so cancelling one member
-        // rejects the batch atomically without queueing anyone.
         int queueSizeBefore = existing == null ? 0 : existing.getPlayers().size();
         int teamSize = existing != null ? existing.getTeamSize()
                 : TeamRules.teamSize(resolvedMode, Settings.getInt("teams.team_size"));
@@ -109,15 +139,49 @@ public final class MatchService {
             }
         }
 
-        if (members.size() == 1) {
-            return gameManager.joinQueue(leader, arenaName, resolvedMode)
-                    ? JoinOutcome.SUCCESS
-                    : JoinOutcome.failure(JoinResult.INTERNAL_ERROR);
+        // ArcadeCore atomic lease acquisition: either the whole party receives a
+        // QUEUED lease or nobody does. Nothing has been written to TowerWars'
+        // queues yet, so a failure leaves the lobby untouched.
+        UUID ticketId = UUID.randomUUID();
+        LeaseAcquireResult acquired = arcade.tryAcquireQueued(party, ticketId);
+        if (!acquired.success()) {
+            return leaseFailure(acquired.denials());
         }
-        UUID failed = gameManager.joinQueueBatch(members, arenaName, resolvedMode);
-        return failed == null
-                ? JoinOutcome.SUCCESS
-                : JoinOutcome.memberFailure(JoinResult.MEMBER_BUSY, failed);
+        for (TWPlayer member : members) {
+            member.setLeaseTicket(ticketId);
+        }
+
+        UUID failed;
+        try {
+            failed = gameManager.joinQueueBatch(members, arenaName, resolvedMode, ticketId);
+        } catch (RuntimeException ex) {
+            failed = leader.getPlayer().getUniqueId();
+        }
+        if (failed != null) {
+            // Compensate: the queue batch rolled back every queued member; make
+            // sure no lease from this ticket survives.
+            for (TWPlayer member : members) {
+                if (member != null && member.getPlayer() != null) {
+                    arcade.releasePlayer(member.getPlayer().getUniqueId(), ticketId);
+                }
+            }
+            for (TWPlayer member : members) member.clearLeaseTicket(ticketId);
+            return JoinOutcome.memberFailure(JoinResult.MEMBER_BUSY, failed);
+        }
+        return JoinOutcome.SUCCESS;
+    }
+
+    private JoinOutcome leaseFailure(List<LeaseDenial> denials) {
+        for (LeaseDenial denial : denials) {
+            if (denial == null) continue;
+            if (denial.code() == io.github.arcadecore.api.LeaseDenialCode.OFFLINE) {
+                return JoinOutcome.memberFailure(JoinResult.MEMBER_OFFLINE, denial.playerId());
+            }
+            if (denial.code() == io.github.arcadecore.api.LeaseDenialCode.ALREADY_LEASED) {
+                return JoinOutcome.memberFailure(JoinResult.MEMBER_BUSY, denial.playerId());
+            }
+        }
+        return JoinOutcome.failure(JoinResult.INTERNAL_ERROR);
     }
 
     /** Checks {@code towerwars.play} and delegates to the shared leave dispatch. */

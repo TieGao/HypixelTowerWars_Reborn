@@ -9,7 +9,6 @@ import io.github.pako25.towerWars.application.command.CommandPermissions;
 import io.github.pako25.towerWars.application.command.SubcommandRegistry;
 import io.github.pako25.towerWars.application.command.SubcommandSpec;
 import io.github.pako25.towerWars.application.match.MatchService;
-import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
@@ -47,11 +46,9 @@ public class MainCommand implements TabExecutor {
     private final ArenaCommand arenaCommandHandler;
     private final SkillCommand skillCommandHandler;
     private final MapEventCommand mapEventCommandHandler;
-    private final PartyCommand partyCommandHandler;
 
     public MainCommand(GameManager gameManager, SkillManager skillManager,
-                       PartyManager partyManager, MapEventManager mapEventManager,
-                       MatchService matchService) {
+                       MapEventManager mapEventManager, MatchService matchService) {
         this.gameManager = gameManager;
         this.matchService = matchService;
         this.joinGameHandler = new JoinGame(gameManager, matchService);
@@ -59,7 +56,6 @@ public class MainCommand implements TabExecutor {
         this.arenaCommandHandler = new ArenaCommand(gameManager);
         this.skillCommandHandler = new SkillCommand(skillManager);
         this.mapEventCommandHandler = new MapEventCommand(gameManager, mapEventManager);
-        this.partyCommandHandler = new PartyCommand(partyManager, gameManager, matchService);
     }
 
     /** Read-only view of the metadata driving this command. */
@@ -113,7 +109,7 @@ public class MainCommand implements TabExecutor {
             }
             default -> {
                 Player player = (Player) sender;
-                TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
+                TWPlayer twPlayer = TWPlayer.getOrCreate(player);
                 if (twPlayer == null) {
                     player.sendMessage(Lang.c(player, "common.error"));
                     return true;
@@ -130,7 +126,7 @@ public class MainCommand implements TabExecutor {
             case "leave" -> leaveGameHandler.onCommand(twPlayer, subArgs);
             case "arena" -> arenaCommandHandler.onCommand(twPlayer, subArgs);
             case "skill" -> skillCommandHandler.run(twPlayer, subArgs);
-            case "party" -> partyCommandHandler.run(twPlayer, subArgs);
+            case "party" -> forwardPartyCommand(player, subArgs);
             case "forcestart" -> {
                 if (twPlayer.isInEditor()) {
                     player.sendMessage(Lang.c(player, "command.in_editor"));
@@ -209,7 +205,7 @@ public class MainCommand implements TabExecutor {
         String[] subArgs = Arrays.copyOfRange(args, 1, args.length);
         return switch (spec.name()) {
             case "config" -> ConfigCommand.tabComplete(sender, subArgs);
-            case "arena", "join", "skill", "party", "mapevent" -> {
+            case "arena", "join", "skill", "mapevent" -> {
                 if (console) yield List.of();
                 TWPlayer twPlayer = TWPlayer.getTWPlayer(((Player) sender).getUniqueId());
                 if (twPlayer == null) yield List.of();
@@ -217,11 +213,31 @@ public class MainCommand implements TabExecutor {
                     case "arena" -> arenaCommandHandler.onTabComplete(twPlayer, subArgs);
                     case "join" -> joinGameHandler.onTabComplete(twPlayer, subArgs);
                     case "skill" -> skillCommandHandler.tabComplete(twPlayer, subArgs);
-                    case "party" -> partyCommandHandler.tabComplete(twPlayer, subArgs);
                     default -> mapEventCommandHandler.tabComplete(sender, subArgs);
                 };
             }
+            case "party" -> partyTabComplete(subArgs);
             default -> List.of();
         };
+    }
+
+    /**
+     * Forwards the legacy {@code /towerwars party ...} path to ArcadeCore's
+     * shared {@code /party ...}. TowerWars keeps no second party state.
+     */
+    private void forwardPartyCommand(Player player, String[] subArgs) {
+        String suffix = subArgs.length == 0 ? "" : " " + String.join(" ", subArgs);
+        if (!player.performCommand("party" + suffix)) {
+            player.sendMessage(Lang.c(player, "common.error"));
+        }
+    }
+
+    /** Suggests ArcadeCore's shared party subcommands (first argument only). */
+    private List<String> partyTabComplete(String[] subArgs) {
+        if (subArgs.length > 1) return List.of();
+        String prefix = subArgs.length == 0 ? "" : subArgs[0].toLowerCase(Locale.ROOT);
+        return List.of("invite", "accept", "leave", "kick", "list", "disband", "join", "help").stream()
+                .filter(name -> name.startsWith(prefix))
+                .toList();
     }
 }

@@ -18,7 +18,6 @@ import io.github.pako25.towerWars.game.SignManager;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.player.Commands.MainCommand;
 import io.github.pako25.towerWars.player.Listeners.*;
-import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.presentation.menu.MenuListener;
 import io.github.pako25.towerWars.presentation.hud.HighlightService;
@@ -63,6 +62,10 @@ public class TowerWars {
             plugin.getLogger().severe("Can not initialise database connection! Stats won't be tracked.");
             PlayerStats.trackingEnabled = false;
         }
+        // Plugin /reload: Core routed already-online players before this game
+        // registered, so create the lobby-side sessions now that the stats
+        // repository is initialised.
+        safe("lobby sessions", () -> PluginContext.get().seedOnlineLobbySessions());
     }
 
     private void instantiateSingletons() {
@@ -106,10 +109,6 @@ public class TowerWars {
         plugin.getServer().getPluginManager().registerEvents(new PlaceTowerListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new SummonMobListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(AntiFire.getListener(), plugin);
-        plugin.getServer().getPluginManager().registerEvents(
-                new PlayerConnectionListener(PluginContext.get().gameManager(), PluginContext.get().skillManager(),
-                        PluginContext.get().autoSummonManager(), PluginContext.get().reconnectGraceService(),
-                        PluginContext.get().partyManager(), PluginContext.get().sessionService()), plugin);
         plugin.getServer().getPluginManager().registerEvents(new PlayerDeathListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new MenuListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new UpgradeTowerListener(), plugin);
@@ -130,7 +129,6 @@ public class TowerWars {
         plugin.getCommand("towerwars").setExecutor(new MainCommand(
                 PluginContext.get().gameManager(),
                 PluginContext.get().skillManager(),
-                PluginContext.get().partyManager(),
                 PluginContext.get().mapEventManager(),
                 PluginContext.get().matchService()));
     }
@@ -172,7 +170,6 @@ public class TowerWars {
         } finally {
             // Every other step above is independently guarded; the database
             // close is the one step that must always be attempted last.
-            TWPlayer.clearPendingSnapshots();
             PluginContext context = PluginContext.currentOrNull();
             if (context != null) context.close();
             CustomConfig.clear();

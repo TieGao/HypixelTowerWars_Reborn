@@ -1,5 +1,7 @@
 package io.github.pako25.towerWars.editor;
 
+import io.github.arcadecore.api.LeaseAcquireResult;
+import io.github.pako25.towerWars.application.lobby.ArcadeGateway;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.domain.session.SessionScope;
 import io.github.pako25.towerWars.domain.session.SessionState;
@@ -58,6 +60,8 @@ public class ArenaEditor {
     private Location lobbySpawn;
     private Material towerPlaceMaterial;
     private GameManager gameManager;
+    /** ArcadeCore EDITING lease ticket held while this editor session is open. */
+    private UUID leaseTicket;
 
     public static void newInstance(String arenaName, TWPlayer twPlayer, GameManager gameManager) {
         if (arenaName == null || !ARENA_NAME_PATTERN.matcher(arenaName).matches()) {
@@ -74,9 +78,16 @@ public class ArenaEditor {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "arena.configure.in_game"));
             return;
         }
+        ArenaEditor editor = null;
         try {
-            EditorList.add(new ArenaEditor(arenaName, twPlayer, gameManager));
+            editor = new ArenaEditor(arenaName, twPlayer, gameManager);
+            if (!editor.isActive()) {
+                gameManager.endEditing(arenaName);
+                return;
+            }
+            EditorList.add(editor);
         } catch (RuntimeException ex) {
+            if (editor != null) editor.detachFromPlayer();
             gameManager.endEditing(arenaName);
             throw ex;
         }
@@ -188,19 +199,36 @@ public class ArenaEditor {
             // explicit save passes validation (see saveConfig()).
         }
 
-        enterEditingMode();
-        showEditorOptions();
+        if (enterEditingMode()) {
+            showEditorOptions();
+        }
     }
 
     public void showEditorOptions() {
         twPlayer.openArenaEditorInventory(this);
     }
 
-    private void enterEditingMode() {
-        // P0-08: capture the player's pre-editor state once; every exit path
-        // (explicit save/discard, disconnect, plugin disable) restores it.
-        twPlayer.captureSessionSnapshot();
-        twPlayer.transitionTo(SessionState.EDITING, SessionScope.forEditor(arenaName));
+    /** @return true when the ArcadeCore EDITING lease was acquired and the editor is live */
+    private boolean enterEditingMode() {
+        ArcadeGateway arcade = gameManager.getArcade();
+        if (arcade == null) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.error"));
+            return false;
+        }
+        UUID ticket = UUID.randomUUID();
+        LeaseAcquireResult acquired = arcade.tryAcquireEditor(twPlayer.getPlayer().getUniqueId(), ticket);
+        if (!acquired.success()) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "editor.arena.busy"));
+            return false;
+        }
+        this.leaseTicket = ticket;
+        twPlayer.setLeaseTicket(ticket);
+        try {
+            twPlayer.transitionTo(SessionState.EDITING, SessionScope.forEditor(arenaName));
+        } catch (RuntimeException ex) {
+            releaseLease();
+            throw ex;
+        }
         twPlayer.setActiveArenaEditor(this);
         if (!trackSpawns.isEmpty()) {
             Location firstSpawn = trackSpawns.getFirst();
@@ -213,6 +241,12 @@ public class ArenaEditor {
         }
         twPlayer.getPlayer().setGameMode(GameMode.CREATIVE);
         giveDefaultInventory();
+        return true;
+    }
+
+    /** True once this editor owns an ArcadeCore EDITING lease. */
+    public boolean isActive() {
+        return leaseTicket != null;
     }
 
     private void loadExistingArena() {
@@ -481,15 +515,26 @@ public class ArenaEditor {
         gameManager.endEditing(arenaName);
         twPlayer.setInEditor(false);
         twPlayer.setActiveArenaEditor(null);
+        releaseLease();
         Player player = twPlayer.getPlayer();
         if (player != null && player.isOnline()) {
             player.closeInventory();
         }
-        if (twPlayer.hasSessionSnapshot()) {
-            twPlayer.restoreSessionSnapshot();
-        } else if (player != null && player.isOnline()) {
-            // Legacy/partial session without a snapshot: at least drop editor items.
-            player.getInventory().clear();
+    }
+
+    /**
+     * Releases the Core EDITING lease with the expected ticket value. ArcadeCore
+     * restores the player's lobby baseline (inventory, location, HUD) on release;
+     * TowerWars never keeps its own lobby snapshot.
+     */
+    private void releaseLease() {
+        UUID ticket = leaseTicket;
+        if (ticket == null) return;
+        leaseTicket = null;
+        try {
+            twPlayer.releaseLeaseForQueueExit();
+        } finally {
+            twPlayer.clearLeaseTicket(ticket);
         }
     }
 

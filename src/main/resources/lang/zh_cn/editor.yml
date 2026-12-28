@@ -123,6 +123,7 @@ editor.options.tower_block.description:
 
 # --- 编辑器聊天信息 ---
 editor.arena.already_editing: "已经有其他人在配置这个场地了。"
+editor.arena.busy: "&c无法进入编辑器：ArcadeCore 拒绝了编辑租约（已有其他会话占用）。"
 editor.arena.existing: "该场地已存在，你正在编辑一个已有场地。"
 editor.arena.creating: "正在创建新场地“{0}”"
 editor.arena.saved: "配置已保存。"

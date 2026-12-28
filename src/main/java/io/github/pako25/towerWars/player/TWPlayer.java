@@ -26,8 +26,8 @@ import io.github.pako25.towerWars.api.event.TowerWarsTowerPlaceEvent;
 import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.application.session.SessionParticipant;
+import io.github.pako25.towerWars.application.lobby.ArcadeGateway;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
-import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.domain.session.SessionScope;
 import io.github.pako25.towerWars.domain.match.ReconnectRules;
 import io.github.pako25.towerWars.domain.session.SessionState;
@@ -56,7 +56,7 @@ import java.util.*;
 
 public class TWPlayer implements SessionParticipant {
     /** Bound once by the composition root; keeps static bridges instance-owned. */
-    private static volatile PlayerSessionService<TWPlayer, PlayerSnapshot> sharedSessions;
+    private static volatile PlayerSessionService<TWPlayer, Object> sharedSessions;
 
     private PlaceTowerInventory placeTowerInventory;
     private SummonMobInventory summonMobInventory;
@@ -67,7 +67,7 @@ public class TWPlayer implements SessionParticipant {
     private final SkillManager skillManager;
     private final AutoSummonManager autoSummonManager;
     private final ReconnectGraceService reconnectGraceService;
-    private final PartyManager partyManager;
+    private final ArcadeGateway arcade;
     private Track track;
     private Game game;
     /**
@@ -89,9 +89,6 @@ public class TWPlayer implements SessionParticipant {
     private ItemStack[] savedReconnectContents;
     private ItemStack[] savedReconnectArmor;
     private ItemStack savedReconnectOffhand;
-    private Location locationBeforeGame;
-    /** Complete pre-session snapshot (inventory, mode, position, scoreboard). */
-    private PlayerSnapshot sessionSnapshot;
     private BossBar bossBar;
 
     private int coin = 0;
@@ -101,26 +98,27 @@ public class TWPlayer implements SessionParticipant {
     private SkillType skillType;
     /** Game tick at which the current skill cooldown ends; 0 means ready. */
     private int skillReadyTick = 0;
+    /** ArcadeCore lease ticket of the queue/match this session belongs to, or null. */
+    private UUID leaseTicket;
 
     private TWPlayer(Player player, JavaPlugin plugin, GameManager gameManager, SkillManager skillManager,
                      AutoSummonManager autoSummonManager, ReconnectGraceService reconnectGraceService,
-                     PartyManager partyManager) {
+                     ArcadeGateway arcade) {
         this.player = player;
         this.plugin = plugin;
         this.gameManager = gameManager;
         this.skillManager = skillManager;
         this.autoSummonManager = autoSummonManager;
         this.reconnectGraceService = reconnectGraceService;
-        this.partyManager = partyManager;
+        this.arcade = arcade;
     }
 
     public static TWPlayer newTWPlayer(Player player, JavaPlugin plugin, GameManager gameManager,
                                        SkillManager skillManager, AutoSummonManager autoSummonManager,
-                                       ReconnectGraceService reconnectGraceService,
-                                       PartyManager partyManager) {
+                                       ReconnectGraceService reconnectGraceService) {
         TWPlayer TWPlayer = new TWPlayer(player, plugin, gameManager, skillManager, autoSummonManager,
-                reconnectGraceService, partyManager);
-        PlayerSessionService<TWPlayer, PlayerSnapshot> service = sessionService();
+                reconnectGraceService, arcadeGateway());
+        PlayerSessionService<TWPlayer, Object> service = sessionService();
         TWPlayer existing = service.get(player.getUniqueId());
         if (existing != null) {
             if (existing.isReconnecting() && !reconnectGraceService.isReconnecting(existing.id())) {
@@ -130,33 +128,52 @@ public class TWPlayer implements SessionParticipant {
                 service.remove(player.getUniqueId(), existing);
             }
             if (!existing.isIdle()) return existing;
-            // A stale idle entry survived a quit: restore its snapshot (if any)
-            // and evict it before registering the fresh session.
-            existing.restoreSessionSnapshot();
+            // A stale idle entry survived a quit: evict it before registering
+            // the fresh session. ArcadeCore owns the lobby baseline.
             service.remove(player.getUniqueId(), existing);
         }
         service.register(TWPlayer);
-        PlayerSnapshot pending = sessionService().takePendingSnapshot(player.getUniqueId());
-        if (pending != null) {
-            try {
-                pending.restore(player);
-            } catch (RuntimeException ex) {
-                plugin.getLogger().warning("Could not restore pending lobby snapshot for "
-                        + player.getName() + ": " + ex);
-            }
-        }
         PlayerStats.getStats(player.getUniqueId());
         return TWPlayer;
     }
 
-    private static PlayerSessionService<TWPlayer, PlayerSnapshot> sessionService() {
-        PlayerSessionService<TWPlayer, PlayerSnapshot> service = sharedSessions;
+    /**
+     * Returns the live session for {@code player}, creating the lobby session on
+     * demand when ArcadeCore has already released the player back to the lobby
+     * (for example after an ABANDON reconnect or an admin lease release). Every
+     * {@code /towerwars} command path uses this instead of failing with
+     * {@code common.error} when no session exists yet.
+     */
+    public static TWPlayer getOrCreate(Player player) {
+        if (player == null) return null;
+        TWPlayer existing = sessionService().get(player.getUniqueId());
+        if (existing != null) {
+            if (!existing.isIdle() || existing.getPlayer() == player) return existing;
+            // A stale idle entry still points at an old Player object (relog):
+            // evict it so the online Player gets a fresh session.
+            sessionService().remove(player.getUniqueId(), existing);
+        }
+        var context = io.github.pako25.towerWars.bootstrap.PluginContext.get();
+        return newTWPlayer(player, context.plugin(), context.gameManager(), context.skillManager(),
+                context.autoSummonManager(), context.reconnectGraceService());
+    }
+
+    private static ArcadeGateway arcadeGateway() {
+        var context = io.github.pako25.towerWars.bootstrap.PluginContext.currentOrNull();
+        if (context == null || context.arcade() == null) {
+            throw new IllegalStateException("ArcadeGateway is not bound (ArcadeCore missing?)");
+        }
+        return context.arcade();
+    }
+
+    private static PlayerSessionService<TWPlayer, Object> sessionService() {
+        PlayerSessionService<TWPlayer, Object> service = sharedSessions;
         if (service == null) throw new IllegalStateException("PlayerSessionService is not bound");
         return service;
     }
 
     /** Called once by the composition root; passing null clears the bridge on shutdown. */
-    public static void bindSessionService(PlayerSessionService<TWPlayer, PlayerSnapshot> service) {
+    public static void bindSessionService(PlayerSessionService<TWPlayer, Object> service) {
         sharedSessions = service;
     }
 
@@ -398,11 +415,13 @@ public class TWPlayer implements SessionParticipant {
     }
 
     public void gameStart(Track track, Game game) {
-        captureSessionSnapshot();
         this.track = track;
         this.game = game;
         transitionTo(SessionState.PLAYING,
                 SessionScope.forMatch(game.getMatchId(), track.getUUID().toString(), game.getArenaName()));
+        // First member's ticket advance binds the match id and moves the whole
+        // ticket PREPARING/QUEUED -> PLAYING; later members are idempotent.
+        advanceLease(game.getMatchId(), io.github.arcadecore.api.LeaseState.PLAYING);
         // Shared gold/income live on the team state, initialised once per team
         // by Track before it calls gameStart for each member.
         this.team = track.getTeamState();
@@ -512,8 +531,8 @@ public class TWPlayer implements SessionParticipant {
         boolean wasTeam = track != null && track.isTeam();
         boolean ranked = game == null || game.isRankedMatch();
         detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
-        restoreSessionSnapshot();
         finishGame(lost, wasTeam, ranked, showTitle);
+        releaseLease();
         if (!player.isOnline()) {
             // Offline participation settled (grace expired, lane died while
             // away, or team won while away): drop the retained TWPlayer so the
@@ -542,7 +561,7 @@ public class TWPlayer implements SessionParticipant {
         if (!game.addSpectator(this)) {
             spectatingGame = null;
             detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
-            restoreSessionSnapshot();
+            releaseLease();
             return;
         }
         player.setGameMode(GameMode.SPECTATOR);
@@ -552,6 +571,7 @@ public class TWPlayer implements SessionParticipant {
         player.setHealth(20.0);
         player.setFoodLevel(20);
         player.setSaturation(20F);
+        advancePlayerLease(io.github.arcadecore.api.LeaseState.SPECTATING);
         player.sendMessage(Lang.c(player, "spectator.entered"));
         finishGame(true, wasTeam, ranked, true);
     }
@@ -576,7 +596,7 @@ public class TWPlayer implements SessionParticipant {
         player.setAllowFlight(false);
         player.setFlying(false);
         player.setInvulnerable(false);
-        restoreSessionSnapshot();
+        releaseLease();
         player.sendMessage(Lang.c(player, matchEnded ? "spectator.match_over" : "spectator.left"));
     }
 
@@ -594,9 +614,8 @@ public class TWPlayer implements SessionParticipant {
             player.setAllowFlight(false);
             player.setFlying(false);
             player.setInvulnerable(false);
-            // Keep the next login out of the arena the spectator was watching.
-            restoreSessionSnapshot();
         }
+        releaseLease();
     }
 
     public boolean isSpectating() {
@@ -647,21 +666,14 @@ public class TWPlayer implements SessionParticipant {
         int seconds = ReconnectRules.effectiveGraceSeconds(configuredSeconds);
         discardSavedReconnectInventory();
         snapshotAndClearReconnectInventory();
-        // Leave the outgoing player's saved position/abilities in lobby state
-        // so that if the grace expires (or the match ends while they are away)
-        // their next login starts in the lobby instead of on the arena lane.
-        // A timely reconnect is teleported back to the lane in
-        // restoreAfterReconnect.
+        // The lobby baseline (inventory, scoreboard, position) belongs to
+        // ArcadeCore. TowerWars only clears its own game effects here; if the
+        // grace expires the lease is released and Core restores the baseline
+        // (or keeps it pending until the next join).
         player.setAllowFlight(false);
         player.setFlying(false);
         player.setInvulnerable(false);
         player.setFireTicks(0);
-        PlayerSnapshot snapshot = sessionSnapshot;
-        if (snapshot != null && snapshot.getLocation() != null) {
-            player.teleport(snapshot.getLocation());
-        } else if (locationBeforeGame != null) {
-            player.teleport(locationBeforeGame);
-        }
         ReconnectGraceService.LaneKey lane = new ReconnectGraceService.LaneKey(
                 game.getMatchId(), track.getUUID());
         boolean graceStarted;
@@ -676,6 +688,7 @@ public class TWPlayer implements SessionParticipant {
             return false;
         }
         transitionTo(SessionState.RECONNECT_GRACE);
+        advancePlayerLease(io.github.arcadecore.api.LeaseState.RECONNECT_GRACE);
         try {
             if (sidebar != null) sidebar.delete();
         } catch (Exception ignored) {
@@ -751,19 +764,19 @@ public class TWPlayer implements SessionParticipant {
             gameManager.leaveQueue(this);
             if (state == SessionState.RECONNECT_GRACE || state == SessionState.PLAYING) {
                 detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
-                restoreSessionSnapshot();
             }
             skillManager.onPlayerLeave(this);
         } finally {
-            // Party seat release, session removal and stats cleanup happen
-            // through detachFromSession above; these are the final safety net.
             if (state != SessionState.IDLE) {
                 detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
-                restoreSessionSnapshot();
             }
             reconnectGraceService.restore(id);
             PlayerStats.closePlayerInstance(id);
             sessionService().remove(id, this);
+            // Offline and no longer owned by TowerWars: release the Core lease.
+            // Core removes the party seat for an offline player and keeps the
+            // lobby baseline pending for the next join.
+            releaseLease();
             // Notification after the offline forfeit has been fully applied.
             if (expiredMatchId != null && expiredLaneId != null) {
                 GameEvents.fire(new TowerWarsReconnectExpireEvent(id, expiredMatchId, expiredLaneId));
@@ -795,6 +808,7 @@ public class TWPlayer implements SessionParticipant {
         int secondsLeft = ReconnectRules.remainingSeconds(now, expiresAtTick);
         reconnectGraceService.restore(id());
         transitionTo(SessionState.PLAYING);
+        advancePlayerLease(io.github.arcadecore.api.LeaseState.PLAYING);
         this.player = newPlayer;
         restoreReconnectInventory(newPlayer);
         newPlayer.closeInventory();
@@ -832,12 +846,10 @@ public class TWPlayer implements SessionParticipant {
      * {@code expireReconnectGrace} and {@code abortGame}. Clears skill state,
      * sidebar, reconnect grace, inventory and protection while the old
      * track/game references are still set, then applies the controlled state
-     * transition. Callers that return to the lobby restore the session snapshot
-     * afterwards; elimination into spectator mode deliberately keeps the
-     * player in the arena.
+     * transition. Restoring the lobby baseline and teleporting back to the
+     * lobby is ArcadeCore's job when the lease is released.
      */
     private void detachFromSession(SessionState nextState, SessionScope nextScope) {
-        boolean wasInGrace = state == SessionState.RECONNECT_GRACE;
         if (state == SessionState.SPECTATING) {
             Game watched = spectatingGame;
             spectatingGame = null;
@@ -862,14 +874,7 @@ public class TWPlayer implements SessionParticipant {
         sidebar = null;
         UUID id = id();
         if (id != null) {
-            boolean hadGrace = reconnectGraceService.restore(id);
-            // Any teardown of a grace session (match end, abort, expiry, quit)
-            // must release the reserved party seat; only a live reconnect
-            // restore (which does not call detachFromSession) keeps it.
-            if ((wasInGrace || hadGrace) && nextState != SessionState.RECONNECT_GRACE
-                    && !player.isOnline()) {
-                partyManager.onReconnectGraceExpired(id, player.getName());
-            }
+            reconnectGraceService.restore(id);
         }
         discardSavedReconnectInventory();
         if (player != null && player.isOnline()) {
@@ -908,57 +913,97 @@ public class TWPlayer implements SessionParticipant {
         player.openInventory(new EditorOptionsInventory(plugin, this, arenaEditor).getInventory());
     }
 
-    // ------------------------------------------------------------------
-    // Session snapshot (queue / preparation / match / editor)
-    // ------------------------------------------------------------------
-
-    /** Captures the player's pre-session state once; later calls are no-ops. */
-    public void captureSessionSnapshot() {
-        if (sessionSnapshot == null && player != null) {
-            sessionSnapshot = PlayerSnapshot.capture(player);
-        }
-    }
-
     /** True when no session currently owns this player. */
     public boolean isIdle() {
         return state == SessionState.IDLE;
     }
 
     /**
-     * Restores the pre-session snapshot and clears it. Used by every exit
-     * path so inventory/mode/location cannot leak between sessions.
+     * Advances the lease owned by this player inside its ticket. When
+     * {@code matchId} is non-null the whole ticket is advanced and the match id
+     * is bound (required for PLAYING/SPECTATING/RECONNECT_GRACE).
      */
-    public void restoreSessionSnapshot() {
-        PlayerSnapshot snapshot = sessionSnapshot;
-        if (snapshot == null) return;
-        if (player == null) {
-            sessionSnapshot = null;
-            return;
+    private void advanceLease(UUID matchId, io.github.arcadecore.api.LeaseState state) {
+        if (arcade == null || player == null) return;
+        UUID ticket = ticketId();
+        if (ticket == null) return;
+        try {
+            if (matchId != null) {
+                arcade.advance(player.getUniqueId(), ticket, matchId, state);
+            } else {
+                arcade.advancePlayer(player.getUniqueId(), ticket, state);
+            }
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Could not advance ArcadeCore lease for "
+                    + player.getName() + " to " + state + ": " + ex);
         }
-        if (!player.isOnline()) {
-            // The disconnect path already emptied the outgoing player data;
-            // keep the snapshot for the next login instead of dropping it.
-            sessionService().putPendingSnapshot(player.getUniqueId(), snapshot);
-            sessionSnapshot = null;
-            return;
-        }
-        sessionSnapshot = null;
-        snapshot.restore(player);
     }
 
-    /** Clears cross-session state on plugin disable. */
-    public static void clearPendingSnapshots() {
-        PlayerSessionService<TWPlayer, PlayerSnapshot> service = sharedSessions;
-        if (service != null) service.clearPendingSnapshots();
+    /**
+     * Advances only this player's lease inside its ticket. Used for
+     * per-player states (spectating, reconnect grace and reconnect restore)
+     * where the rest of a shared party ticket must keep its current state.
+     */
+    private void advancePlayerLease(io.github.arcadecore.api.LeaseState state) {
+        if (arcade == null || player == null) return;
+        UUID ticket = ticketId();
+        if (ticket == null) return;
+        try {
+            if (!arcade.advancePlayer(player.getUniqueId(), ticket, state)) {
+                plugin.getLogger().warning("Could not advance ArcadeCore lease for "
+                        + player.getName() + " to " + state + ": rejected");
+            }
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Could not advance ArcadeCore lease for "
+                    + player.getName() + " to " + state + ": " + ex);
+        }
     }
 
-    public boolean hasSessionSnapshot() {
-        return sessionSnapshot != null;
+    /** @return this session's Core ticket, falling back to the live lease's ticket */
+    private UUID ticketId() {
+        if (leaseTicket != null) return leaseTicket;
+        if (arcade == null || player == null) return null;
+        return arcade.leaseOf(player.getUniqueId())
+                .filter(lease -> io.github.pako25.towerWars.application.lobby.ArcadeGateway.GAME_ID
+                        .equals(lease.gameId()))
+                .map(io.github.arcadecore.api.PlayerLease::ticketId)
+                .orElse(null);
+    }
+
+    /** Associates this session with the Core ticket acquired for its queue join. */
+    public void setLeaseTicket(UUID ticketId) {
+        this.leaseTicket = ticketId;
+    }
+
+    /** Clears the ticket association when the ticket has been released elsewhere. */
+    public void clearLeaseTicket(UUID ticketId) {
+        if (ticketId != null && ticketId.equals(leaseTicket)) leaseTicket = null;
+    }
+
+    /** Releases this player's Core lease with expected game + ticket checks. */
+    private void releaseLease() {
+        if (arcade == null || player == null) return;
+        UUID ticket = ticketId();
+        try {
+            if (ticket != null) {
+                arcade.releasePlayer(player.getUniqueId(), ticket);
+            }
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Could not release ArcadeCore lease for "
+                    + player.getName() + ": " + ex);
+        } finally {
+            leaseTicket = null;
+        }
+    }
+
+    /** Voluntary queue exit: releases this player's Core lease so Core returns them to the lobby. */
+    public void releaseLeaseForQueueExit() {
+        releaseLease();
     }
 
     /**
      * Aborts match participation without win/loss accounting (failed start or
-     * internal error): releases active game state and restores the snapshot.
+     * internal error): releases active game state and the Core lease.
      */
     public void abortGame() {
         if (state == SessionState.PLAYING || state == SessionState.PREPARING
@@ -967,9 +1012,14 @@ public class TWPlayer implements SessionParticipant {
         } else if (state == SessionState.QUEUED) {
             transitionTo(SessionState.IDLE, SessionScope.EMPTY);
         }
-        restoreSessionSnapshot();
+        releaseLease();
     }
 
+    /**
+     * Quit path driven by ArcadeCore's {@code onPlayerQuit}. A live in-match
+     * player keeps the Core lease during TowerWars' reconnect grace; everyone
+     * else has the lease released so Core can restore the lobby baseline.
+     */
     public void leaveServer() {
         clearBossBar();
         if (state == SessionState.SPECTATING) {
@@ -997,7 +1047,6 @@ public class TWPlayer implements SessionParticipant {
         }
         if (state == SessionState.EDITING) {
             ArenaEditor.discardOnQuit(this);
-            restoreSessionSnapshot();
         }
         if (state == SessionState.QUEUED) {
             gameManager.leaveQueue(this);
@@ -1007,6 +1056,7 @@ public class TWPlayer implements SessionParticipant {
         detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
         skillManager.onPlayerLeave(this);
         PlayerStats.closePlayerInstance(player.getUniqueId());
+        if (!isReconnecting()) releaseLease();
     }
 
     public void updateSidebar(boolean tracksChanged) {
@@ -1123,14 +1173,13 @@ public class TWPlayer implements SessionParticipant {
         player.removePotionEffect(PotionEffectType.SLOWNESS);
         player.removePotionEffect(PotionEffectType.BLINDNESS);
         player.removePotionEffect(PotionEffectType.JUMP_BOOST);
-        // Do NOT consume/restore the full session snapshot here: the editor
-        // session is still active and must keep its pre-editor snapshot for
-        // the final save/discard/quit path. Only the temporary freeze state is
-        // undone.
-        if (sessionSnapshot != null) {
-            player.setGameMode(sessionSnapshot.getGameMode());
-        } else if (player.getPreviousGameMode() != null) {
+        // Only the temporary freeze state is undone here; the lobby baseline
+        // (game mode, inventory, scoreboard) stays owned by ArcadeCore until the
+        // editing lease is released.
+        if (player.getPreviousGameMode() != null) {
             player.setGameMode(player.getPreviousGameMode());
+        } else {
+            player.setGameMode(GameMode.ADVENTURE);
         }
     }
 
@@ -1161,12 +1210,13 @@ public class TWPlayer implements SessionParticipant {
      * teleporting and item creation so every participant follows one path.
      */
     public void enterPreparation(Game game) {
-        captureSessionSnapshot();
         this.track = null;
         this.team = null;
         this.game = game;
         transitionTo(SessionState.PREPARING,
                 SessionScope.forMatch(game.getMatchId(), null, game.getArenaName()));
+        // Bind the match id and move the whole shared ticket QUEUED -> PREPARING.
+        advanceLease(game.getMatchId(), io.github.arcadecore.api.LeaseState.PREPARING);
         clearBossBar();
         player.closeInventory();
         player.setGameMode(GameMode.ADVENTURE);
@@ -1195,12 +1245,10 @@ public class TWPlayer implements SessionParticipant {
             player.setAllowFlight(false);
             player.setFlying(false);
             player.setInvulnerable(false);
-            if (restoreLocation) {
-                restoreSessionSnapshot();
-            } else if (locationBeforeGame != null) {
-                player.teleport(locationBeforeGame);
-            }
         }
+        // Leaving the preparation lobby drops TowerWars' ownership: Core
+        // restores the lobby baseline and returns the player to the lobby.
+        releaseLease();
     }
 
     public int getCoin() {
@@ -1240,14 +1288,6 @@ public class TWPlayer implements SessionParticipant {
         return sessionService().asMap();
     }
 
-    public Location getLocationBeforeGame() {
-        return locationBeforeGame;
-    }
-
-    public void setLocationBeforeGame(Location locationBeforeGame) {
-        this.locationBeforeGame = locationBeforeGame;
-    }
-
     /** @deprecated use {@link #transitionTo(SessionState, SessionScope)}. */
     @Deprecated
     public void setInLobby(boolean inLobby) {
@@ -1284,6 +1324,11 @@ public class TWPlayer implements SessionParticipant {
 
     public AutoSummonManager getAutoSummonManager() {
         return autoSummonManager;
+    }
+
+    /** @return the Core ticket of this session's queue/match, or null when unset */
+    public UUID getLeaseTicket() {
+        return leaseTicket;
     }
 
     public void setSkillType(SkillType skillType) {

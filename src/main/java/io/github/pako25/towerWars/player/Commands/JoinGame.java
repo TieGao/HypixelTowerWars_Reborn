@@ -9,6 +9,8 @@ import io.github.pako25.towerWars.domain.match.JoinResult;
 import io.github.pako25.towerWars.domain.match.JoinSource;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.team.TeamMode;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,37 +62,51 @@ public class JoinGame implements SubcommandHandler {
     public static void sendFailure(TWPlayer twPlayer, JoinResult result, String arenaName,
                                    MatchService matchService) {
         if (result == JoinResult.SUCCESS) return;
-        switch (result) {
+        twPlayer.getPlayer().sendMessage(failureText(twPlayer.getPlayer(),
+                JoinOutcome.failure(result), arenaName, matchService));
+    }
+
+    /**
+     * Maps a structured join failure onto a localised component without sending
+     * it, so ArcadeCore join callbacks can return the same messages.
+     */
+    public static Component failureText(Player player, JoinOutcome outcome,
+                                        String arenaName, MatchService matchService) {
+        if (outcome == null) return Lang.c(player, "common.error");
+        JoinResult result = outcome.result();
+        if (result == JoinResult.SUCCESS) return Component.empty();
+        return switch (result) {
             case NO_PERMISSION ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.no_permission"));
-            case NOT_IDLE -> twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.already_in_game"));
+                    Lang.c(player, "common.no_permission");
+            case NOT_IDLE -> Lang.c(player, "join.already_in_game");
             case ARENA_NOT_FOUND ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.arena_not_found"));
+                    Lang.c(player, "join.arena_not_found");
             case ARENA_DISABLED ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.arena_disabled"));
+                    Lang.c(player, "join.arena_disabled");
             case ARENA_OCCUPIED ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.arena_occupied"));
+                    Lang.c(player, "join.arena_occupied");
             case TEAMS_DISABLED ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.disabled"));
+                    Lang.c(player, "teams.disabled");
             case MODE_CONFLICT -> {
                 var existing = matchService.gameManager().getQueueForArena(arenaName);
                 if (existing != null) {
-                    var modeName = Lang.c(twPlayer.getPlayer(),
+                    var modeName = Lang.c(player,
                             existing.getMode() == TeamMode.TEAM ? "teams.mode_team" : "teams.mode_solo");
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.arena_other_mode", modeName));
-                } else {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "join.arena_occupied"));
+                    yield Lang.c(player, "teams.arena_other_mode", modeName);
                 }
+                yield Lang.c(player, "join.arena_occupied");
             }
             case ALREADY_IN_QUEUE ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.already_in_queue"));
+                    Lang.c(player, "queue.already_in_queue");
             case QUEUE_FULL ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.arena_unavailable"));
+                    Lang.c(player, "queue.arena_unavailable");
             case CANCELLED ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.join_cancelled"));
+                    Lang.c(player, "queue.join_cancelled");
             case MEMBER_OFFLINE, MEMBER_BUSY, INTERNAL_ERROR ->
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "common.error"));
-        }
+                    Lang.c(player, "common.error");
+            case PARTY_MODE_CONFLICT -> Lang.c(player, "teams.party_mode_conflict");
+            case SUCCESS -> Component.empty();
+        };
     }
 
     @Override

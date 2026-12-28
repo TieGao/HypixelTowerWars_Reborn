@@ -20,6 +20,10 @@ misc.debug.block_not_tower: "Block is not occupied by a tower."
 # --- Lobby items (LobbyItemClickListener) ---
 misc.lobby.stats_disabled: "Stat tracking is disabled."
 
+# --- ArcadeCore game join (shared lobby selector / Core party join) ---
+arcade.join.no_arena: "&cThere is no available TowerWars arena right now."
+arcade.join.queued: "&aQueued for &e{0}&a in &e{1}&a mode."
+
 # --- Towers ---
 misc.tower.upgrade_available: "&a✜&f UPGRADE AVAILABLE &a✜"
 

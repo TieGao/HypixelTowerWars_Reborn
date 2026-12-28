@@ -20,7 +20,6 @@ import io.github.pako25.towerWars.api.event.TowerWarsLaneEliminatedEvent;
 import io.github.pako25.towerWars.application.api.ApiSnapshots;
 import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.lang.Lang;
-import io.github.pako25.towerWars.application.party.PartyManager;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
 import io.github.pako25.towerWars.team.TeamSelectionRules;
@@ -235,7 +234,7 @@ public class Game {
             if (preparationSeconds > 0 && twPlayers != null && !twPlayers.isEmpty()) {
                 startPreparation(twPlayers, preparationSeconds);
             } else {
-                List<TWPlayer> ordered = gameManager.getPartyManager().orderForTeams(twPlayers, this.mode, this.teamSize);
+                List<TWPlayer> ordered = gameManager.orderForTeams(twPlayers, this.mode, this.teamSize);
                 initialiseTracks(modeDefinition.teamAllocator().allocate(ordered));
             }
             gameTicker = (new BukkitRunnable() {
@@ -507,7 +506,7 @@ public class Game {
 
         List<TWPlayer> affected = new ArrayList<>();
         if (mode == TeamMode.TEAM) {
-            for (UUID memberId : gameManager.getPartyManager().getPartyMembers(twPlayer.getPlayer().getUniqueId())) {
+            for (UUID memberId : gameManager.partyMembersOf(twPlayer.getPlayer().getUniqueId())) {
                 TWPlayer member = findPreparingPlayer(memberId);
                 if (member != null) affected.add(member);
             }
@@ -588,7 +587,7 @@ public class Game {
                     p -> selectedTeams.get(p.getPlayer().getUniqueId()),
                     p -> {
                         List<TWPlayer> partyMembers = new ArrayList<>();
-                        for (UUID uuid : gameManager.getPartyManager().getPartyMembers(p.getPlayer().getUniqueId())) {
+                        for (UUID uuid : gameManager.partyMembersOf(p.getPlayer().getUniqueId())) {
                             for (TWPlayer candidate : participants) {
                                 if (candidate.getPlayer().getUniqueId().equals(uuid)) {
                                     partyMembers.add(candidate);

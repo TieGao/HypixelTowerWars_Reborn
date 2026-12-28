@@ -20,6 +20,10 @@ misc.debug.block_not_tower: "该方块未被塔占用。"
 # --- 大厅物品（LobbyItemClickListener） ---
 misc.lobby.stats_disabled: "统计数据追踪已禁用。"
 
+# --- ArcadeCore 游戏加入（共享大厅选择器 / Core 组队加入） ---
+arcade.join.no_arena: "&c当前没有可用的 TowerWars 场地。"
+arcade.join.queued: "&a已加入 &e{0}&a 的 &e{1}&a 模式队列。"
+
 # --- 塔 ---
 misc.tower.upgrade_available: "&a✜ &f可升级 &a✜"
 

@@ -3,7 +3,6 @@ package io.github.pako25.towerWars.application.api;
 import io.github.pako25.towerWars.game.Game;
 import io.github.pako25.towerWars.game.GameManager;
 import io.github.pako25.towerWars.game.GameQueue;
-import io.github.pako25.towerWars.player.PlayerSnapshot;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.api.ArenaSnapshot;
@@ -42,12 +41,12 @@ public final class TowerWarsServiceAdapter implements TowerWarsService {
             .thenComparing(match -> match.matchId().toString());
 
     private final GameManager gameManager;
-    private final PlayerSessionService<TWPlayer, PlayerSnapshot> sessions;
+    private final PlayerSessionService<TWPlayer, Object> sessions;
     private final ReconnectGraceService reconnectGrace;
     private final SkillManager skillManager;
 
     public TowerWarsServiceAdapter(GameManager gameManager,
-                                   PlayerSessionService<TWPlayer, PlayerSnapshot> sessions,
+                                   PlayerSessionService<TWPlayer, Object> sessions,
                                    ReconnectGraceService reconnectGrace,
                                    SkillManager skillManager) {
         this.gameManager = Objects.requireNonNull(gameManager, "gameManager");

@@ -30,7 +30,7 @@ command.increaseincome.usage: "&c参数无效。用法：/towerwars increaseinco
 command.help:
   - "&e使用 /{0} join <场地> [solo|team] 加入一局游戏"
   - "&e使用 /{0} leave 离开游戏"
-  - "&e使用 /{0} party invite <玩家> 组建队伍，再用 /{0} party join <场地> 全队一起排队"
+  - "&e使用 /party invite <玩家> 组建共享队伍，再用 /party join towerwars [场地] [solo|team] 全队一起排队"
   - "&e使用 /{0} skill 选择你的玩家技能"
   - "&e可以用 /{0} arena list 查看可用的场地"
   - "&e使用 /{0} arena configure <竞技场> 打开竞技场配置界面（需要 towerwars.configure 权限）"
