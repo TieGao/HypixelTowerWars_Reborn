@@ -3,6 +3,7 @@ package io.github.pako25.towerWars.player;
 import io.github.pako25.towerWars.arena.Track;
 import io.github.pako25.towerWars.game.Game;
 import io.github.pako25.towerWars.lang.Lang;
+import io.papermc.paper.scoreboard.numbers.NumberFormat;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -10,42 +11,44 @@ import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
 import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Score;
 import org.bukkit.scoreboard.Scoreboard;
-import org.bukkit.scoreboard.Team;
 
-import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Per-match sidebar with stable row identities and original scoreboard restore.
+ * Per-match sidebar with compact contiguous rows and original scoreboard restore.
  *
- * <p>Each row is a fixed unique, invisible entry whose visible text lives in
- * its Team prefix, so lane updates, language switches and 6-lane matches can
- * never collide on old string keys or score values. The entry itself must not
- * render: Minecraft displays prefix + entry + suffix, so a readable entry like
- * {@code tw-row-0} would leak into every line. The player's pre-match
+ * <p>Only rows returned by {@link SidebarLayoutRules#layout(int)} are registered
+ * on the scoreboard, with contiguous scores so the client never inserts extra
+ * blank lines for unused score values. Each row uses a stable, non-{@code '#'}
+ * String entry (never added to a Team) and puts all visible text in
+ * {@link Score#customName(Component)} (sent as the packet's {@code display}
+ * component). Because {@code customName} is always non-null — empty component on
+ * spacer lines — the entry string itself never renders and no Team
+ * prefix/suffix packets are needed. Numbers are hidden on both the objective
+ * and every score via {@link NumberFormat#blank()}. The player's pre-match
  * scoreboard is saved once and restored on {@link #delete()}.</p>
  */
 public class Sidebar {
-
-    private static final int TIMER_SLOT = 14;
-    private static final int GOLD_SLOT = 5;
-    private static final int INCOME_SLOT = 4;
-    private static final int NEXT_INCOME_SLOT = 3;
-    private static final int LANE_BASE_SLOT = 7;
-    private static final int MAX_LANES = 6;
-    private static final int ROW_COUNT = 16;
 
     private final Game game;
     private final TWPlayer twPlayer;
     private final Scoreboard originalScoreboard;
     private Scoreboard scoreboard;
-    private Team[] rowTeams;
+    private Objective objective;
+    /** Active logical row key -> last state applied to the scoreboard. */
+    private final Map<String, RowView> activeRows = new HashMap<>();
     private int lastCoin;
     private int lastIncome;
     private int lastNextIncome;
-    private int lastTimer = 0;
+    private int lastTimer;
 
     public Sidebar(Game game, TWPlayer twPlayer) {
         this.game = game;
@@ -53,71 +56,56 @@ public class Sidebar {
         this.originalScoreboard = twPlayer.getPlayer().getScoreboard();
         this.lastCoin = twPlayer.getCoin();
         this.lastIncome = twPlayer.getIncome();
-        this.lastNextIncome = twPlayer.getIncome();
+        // Match TWPlayer.updateSidebar: next income is the income timer, timer is game timer.
+        // gameStart does not call updateSidebar right after constructing Sidebar.
+        this.lastNextIncome = game.getIncomeTimer();
+        this.lastTimer = game.getGameTimer();
         showSidebar();
     }
 
     public void showSidebar() {
         Player player = twPlayer.getPlayer();
         ScoreboardManagerHolder holder = new ScoreboardManagerHolder();
-        scoreboard = holder.newScoreboard();
+        Scoreboard newScoreboard = holder.newScoreboard();
 
-        Objective objective = scoreboard.registerNewObjective(
+        Objective newObjective = newScoreboard.registerNewObjective(
                 "tw_sb_" + player.getUniqueId().toString().substring(0, 8),
                 Criteria.DUMMY,
                 Lang.c(player, "sidebar.title"));
-        objective.setDisplaySlot(DisplaySlot.SIDEBAR);
+        newObjective.numberFormat(NumberFormat.blank());
+        newObjective.setDisplaySlot(DisplaySlot.SIDEBAR);
 
-        rowTeams = new Team[ROW_COUNT];
-        for (int i = 0; i < ROW_COUNT; i++) {
-            String entry = invisibleEntry(i);
-            Team team = scoreboard.registerNewTeam("tw-team-" + i);
-            team.addEntry(entry);
-            team.suffix(Component.empty());
-            rowTeams[i] = team;
-            objective.getScore(entry).setScore(ROW_COUNT - 1 - i);
-        }
-        // Assign fixed score slots to logical rows without string collisions.
-        setRow(TIMER_SLOT, timerBuilder(lastTimer));
-        setRow(6, Component.empty());
+        this.scoreboard = newScoreboard;
+        this.objective = newObjective;
+        activeRows.clear();
+
         List<Track> trackList = game.getTrackList();
-        for (int i = 0; i < Math.min(trackList.size(), MAX_LANES); i++) {
-            setRow(LANE_BASE_SLOT + i, trackBuilder(trackList.get(i)));
-        }
-        setRow(8 + Math.min(trackList.size(), MAX_LANES), Component.empty());
-        setRow(GOLD_SLOT, goldBuilder(lastCoin));
-        setRow(INCOME_SLOT, incomeBuilder(lastIncome));
-        setRow(NEXT_INCOME_SLOT, nextIncomeBuilder(lastNextIncome));
+        int laneCount = trackList == null ? 0 : trackList.size();
+        syncRows(laneCount, lastCoin, lastIncome, lastNextIncome, lastTimer);
 
-        player.setScoreboard(scoreboard);
+        player.setScoreboard(newScoreboard);
     }
 
+    /**
+     * Reconciles the scoreboard to the current economy, timer, and lane list.
+     *
+     * <p>{@code tracksChanged} is only a hint and is intentionally not used to
+     * skip other sections: callers pass {@code true} for life changes and
+     * round resets (where gold/income/timer may also have changed) and pass
+     * {@code false} on periodic refreshes even right after lane eliminations.
+     * Synchronizing every row from live values with per-row diffing handles
+     * both paths and emits no packets for rows whose score and text are
+     * unchanged.</p>
+     */
     public void updateSidebar(int coin, int income, int nextIncome, int timer, boolean tracksChanged) {
-        if (scoreboard == null || rowTeams == null) return;
-        Player player = twPlayer.getPlayer();
-        if (tracksChanged) {
-            List<Track> trackList = game.getTrackList();
-            for (int i = 0; i < Math.min(trackList.size(), MAX_LANES); i++) {
-                setRow(LANE_BASE_SLOT + i, trackBuilder(trackList.get(i)));
-            }
-            return;
-        }
-        if (coin != lastCoin) {
-            setRow(GOLD_SLOT, goldBuilder(coin));
-            lastCoin = coin;
-        }
-        if (income != lastIncome) {
-            setRow(INCOME_SLOT, incomeBuilder(income));
-            lastIncome = income;
-        }
-        if (nextIncome != lastNextIncome) {
-            setRow(NEXT_INCOME_SLOT, nextIncomeBuilder(nextIncome));
-            lastNextIncome = nextIncome;
-        }
-        if (timer != lastTimer) {
-            setRow(TIMER_SLOT, timerBuilder(timer));
-            lastTimer = timer;
-        }
+        if (scoreboard == null || objective == null) return;
+        lastCoin = coin;
+        lastIncome = income;
+        lastNextIncome = nextIncome;
+        lastTimer = timer;
+        List<Track> trackList = game.getTrackList();
+        int laneCount = trackList == null ? 0 : trackList.size();
+        syncRows(laneCount, coin, income, nextIncome, timer);
     }
 
     /** Restores the player's original scoreboard (if still active) and clears state. */
@@ -130,23 +118,96 @@ public class Sidebar {
             player.setScoreboard(originalScoreboard);
         }
         this.scoreboard = null;
-        this.rowTeams = null;
-    }
-
-    /** Maps a logical scoreboard score (0..15) onto its stable team prefix. */
-    private void setRow(int score, Component text) {
-        int index = ROW_COUNT - 1 - score;
-        if (index < 0 || index >= ROW_COUNT || rowTeams[index] == null) return;
-        rowTeams[index].prefix(text);
+        this.objective = null;
+        activeRows.clear();
     }
 
     /**
-     * A unique scoreboard entry that renders no glyphs. Legacy formatting
-     * codes are invisible but still count as distinct entry strings, which is
-     * what lets all 16 rows keep stable score values.
+     * Applies the desired layout to the objective: removes stale rows first
+     * (sends {@code ClientboundResetScorePacket}), then adds new rows and updates
+     * only scores or custom names that actually changed.
      */
-    private static String invisibleEntry(int index) {
-        return String.format(Locale.ROOT, "§%x§r", index & 0xF);
+    private void syncRows(int laneCount, int coin, int income, int nextIncome, int timer) {
+        List<SidebarLayoutRules.Row> rows = SidebarLayoutRules.layout(laneCount);
+        List<Track> trackList = game.getTrackList();
+
+        Set<String> desiredKeys = new HashSet<>(rows.size() * 2);
+        for (SidebarLayoutRules.Row row : rows) {
+            desiredKeys.add(row.key());
+        }
+        Iterator<Map.Entry<String, RowView>> iterator = activeRows.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, RowView> active = iterator.next();
+            if (!desiredKeys.contains(active.getKey())) {
+                objective.getScore(active.getValue().entry).resetScore();
+                iterator.remove();
+            }
+        }
+
+        for (SidebarLayoutRules.Row row : rows) {
+            Component rendered = rowText(row, trackList, coin, income, nextIncome, timer);
+            // customName must stay non-null so the backing entry string never renders.
+            Component text = rendered != null ? rendered : Component.empty();
+            RowView current = activeRows.get(row.key());
+            if (current == null) {
+                String entry = SidebarLayoutRules.entryFor(row.key());
+                Score score = objective.getScore(entry);
+                score.setScore(row.score());
+                score.numberFormat(NumberFormat.blank());
+                score.customName(text);
+                activeRows.put(row.key(), new RowView(entry, row.score(), text));
+                continue;
+            }
+            if (current.score != row.score() || !text.equals(current.text)) {
+                Score score = objective.getScore(current.entry);
+                if (current.score != row.score()) {
+                    score.setScore(row.score());
+                    current.score = row.score();
+                }
+                if (!text.equals(current.text)) {
+                    score.customName(text);
+                    current.text = text;
+                }
+            }
+        }
+    }
+
+    private Component rowText(SidebarLayoutRules.Row row, List<Track> trackList,
+                              int coin, int income, int nextIncome, int timer) {
+        switch (row.kind()) {
+            case TIMER:
+                return timerBuilder(timer);
+            case SPACER:
+                return Component.empty();
+            case LANE:
+                int index = row.laneIndex();
+                if (trackList != null && index >= 0 && index < trackList.size()
+                        && trackList.get(index) != null) {
+                    return trackBuilder(trackList.get(index));
+                }
+                return Component.empty();
+            case GOLD:
+                return goldBuilder(coin);
+            case INCOME:
+                return incomeBuilder(income);
+            case NEXT_INCOME:
+                return nextIncomeBuilder(nextIncome);
+            default:
+                return Component.empty();
+        }
+    }
+
+    /** Cached state of one row currently registered on our objective. */
+    private static final class RowView {
+        final String entry;
+        int score;
+        Component text;
+
+        RowView(String entry, int score, Component text) {
+            this.entry = entry;
+            this.score = score;
+            this.text = text;
+        }
     }
 
     private Component goldBuilder(int gold) {

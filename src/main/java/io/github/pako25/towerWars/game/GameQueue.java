@@ -2,6 +2,7 @@ package io.github.pako25.towerWars.game;
 
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.config.Rulesets;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.domain.mode.GameModeDefinition;
 import io.github.pako25.towerWars.domain.session.SessionScope;
 import io.github.pako25.towerWars.domain.session.SessionState;
@@ -17,7 +18,9 @@ import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -51,6 +54,12 @@ public class GameQueue {
     private final int minPlayers;
     private final int startWaitTime = Math.max(1, Settings.getInt("queue.countdown_seconds"));
     private final GameManager gameManager;
+    /** Generated per-map matchmaking room (the sky preparation platform); null with a custom lobbyLocation. */
+    private GamePreparationLobby matchmakingLobby;
+    /** Where queued players wait for this map; null keeps the legacy shared-lobby queue behaviour. */
+    private final Location matchmakingSpawn;
+    /** Slot chosen for the waiting room so the match starts in the same world. */
+    private final ArenaSlot matchmakingSlot;
 
     private final ArrayList<TWPlayer> players = new ArrayList<>();
     private BukkitTask countdownTimer;
@@ -74,6 +83,8 @@ public class GameQueue {
         minPlayers = TeamRules.minPlayers(this.mode,
                 Settings.getInt("queue.min_players"), Settings.getInt("teams.min_players"));
 
+        this.matchmakingSlot = resolveMatchmakingSlot(arenaName);
+        this.matchmakingSpawn = resolveMatchmakingSpawn(arenaName, cfg, this.matchmakingSlot);
         addPlayer(player);
     }
 
@@ -182,6 +193,7 @@ public class GameQueue {
             }
             updateBossBars();
             if (gameManager.getSignManager() != null) gameManager.getSignManager().updateSigns();
+            if (players.isEmpty()) teardownMatchmakingRoom();
             return true;
         }
         return false;
@@ -205,6 +217,7 @@ public class GameQueue {
         twPlayer.getPlayer().setGameMode(GameMode.ADVENTURE);
         twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
         giveLobbyItems(twPlayer);
+        enterMatchmakingRoom(twPlayer);
 
         if (isStartable()) {
             startCountdown();
@@ -239,6 +252,138 @@ public class GameQueue {
             twPlayer.releaseLeaseForQueueExit();
         }
         players.clear();
+        teardownMatchmakingRoom();
+    }
+
+    // ------------------------------------------------------------------
+    // Per-map matchmaking room
+    // ------------------------------------------------------------------
+
+    /** Picks the free arena slot whose world will host both the waiting room and the match. */
+    private ArenaSlot resolveMatchmakingSlot(String arenaName) {
+        if (gameManager == null) return null;
+        try {
+            ArenaSlot free = gameManager.freeSlotFor(arenaName);
+            if (free != null) return free;
+        } catch (RuntimeException ignored) {
+            // Fall through to the first configured slot below.
+        }
+        try {
+            return gameManager.firstSlot(arenaName);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolves (and, for generated rooms, builds) the place where players wait
+     * after picking this map. Arena configs may set an explicit
+     * {@code lobbyLocation: [x, y, z]}; otherwise the existing per-arena
+     * preparation platform high above the arena world doubles as the
+     * matchmaking room, so the countdown, team selection and match all happen
+     * inside the chosen map just like Zombies enters its map on selection.
+     */
+    private Location resolveMatchmakingSpawn(String arenaName, FileConfiguration cfg, ArenaSlot slot) {
+        JavaPlugin plugin = CustomConfig.getPlugin();
+        if (plugin == null) return null;
+        World world = null;
+        if (slot != null && slot.worldName() != null) {
+            world = plugin.getServer().getWorld(slot.worldName());
+        }
+        if (world == null && cfg != null) {
+            String worldName = cfg.getString("worldName");
+            if (worldName != null) world = plugin.getServer().getWorld(worldName);
+        }
+        if (world == null) {
+            plugin.getLogger().warning("Could not find an arena world for matchmaking room of '" + arenaName + "'.");
+            return null;
+        }
+        Location configured = readConfiguredLobbyLocation(cfg, world);
+        if (configured != null) return configured;
+        int arenaIndex = Math.max(0, gameManager == null ? 0 : gameManager.getAllArenas().indexOf(arenaName));
+        try {
+            GamePreparationLobby room = new GamePreparationLobby(plugin, world, arenaName, arenaIndex);
+            room.ensureBuilt();
+            this.matchmakingLobby = room;
+            return room.getSpawnLocation();
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Could not build matchmaking room for '" + arenaName
+                    + "' in world '" + world.getName() + "': " + ex);
+            return null;
+        }
+    }
+
+    /** Legacy documented {@code lobbyLocation: [x, y, z]} override (lands two blocks above the point). */
+    private static Location readConfiguredLobbyLocation(FileConfiguration cfg, World world) {
+        if (cfg == null) return null;
+        List<?> raw = cfg.getList("lobbyLocation");
+        if (raw == null || raw.size() != 3) return null;
+        try {
+            double x = ((Number) raw.get(0)).doubleValue();
+            double y = ((Number) raw.get(1)).doubleValue();
+            double z = ((Number) raw.get(2)).doubleValue();
+            return new Location(world, x, y + 2.0, z);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /** Teleports a newly queued player into this map's matchmaking room. */
+    private void enterMatchmakingRoom(TWPlayer twPlayer) {
+        Player player = twPlayer == null ? null : twPlayer.getPlayer();
+        if (player == null || !player.isOnline() || matchmakingSpawn == null) return;
+        player.closeInventory();
+        player.setGameMode(GameMode.ADVENTURE);
+        if (!player.teleport(matchmakingSpawn)) {
+            JavaPlugin plugin = CustomConfig.getPlugin();
+            if (plugin != null) {
+                plugin.getLogger().warning("Could not teleport " + player.getName()
+                        + " into the matchmaking room for '" + arenaName + "'.");
+            }
+            return;
+        }
+        protectInMatchmakingRoom(player);
+        player.sendMessage(Lang.c(player, "queue.room_entered"));
+    }
+
+    /**
+     * Core clears its lobby buffs when a leased player leaves a lobby world, so
+     * the matchmaking room restores the safe waiting state itself.
+     */
+    private static void protectInMatchmakingRoom(Player player) {
+        player.setFallDistance(0F);
+        player.setFireTicks(0);
+        player.setHealth(20.0);
+        player.setFoodLevel(20);
+        player.setSaturation(20F);
+        player.setAllowFlight(false);
+        player.setFlying(false);
+        player.setInvulnerable(true);
+    }
+
+    /** Removes the generated matchmaking platform when the queue ends without a match. */
+    public void teardownMatchmakingRoom() {
+        GamePreparationLobby room = matchmakingLobby;
+        matchmakingLobby = null;
+        if (room == null) return;
+        try {
+            room.teardown();
+        } catch (RuntimeException ex) {
+            JavaPlugin plugin = CustomConfig.getPlugin();
+            if (plugin != null) {
+                plugin.getLogger().warning("Matchmaking room teardown failed for '" + arenaName + "': " + ex);
+            }
+        }
+    }
+
+    /** Hands the generated platform to the match that is starting (its cleanup owns teardown). */
+    public void handOffMatchmakingRoom() {
+        matchmakingLobby = null;
+    }
+
+    /** Slot chosen for the waiting room; the match should start in that same world. */
+    public ArenaSlot getMatchmakingSlot() {
+        return matchmakingSlot;
     }
 
     private void giveLobbyItems(TWPlayer twPlayer) {

@@ -40,6 +40,7 @@ queue.left: "你已离开队列。"
 queue.player_left: "{0}&f 离开了队列（{1}/{2}）"
 # {0} = 当前人数，{1} = 人数上限。
 queue.joined: "你加入了队列（{0}/{1}）"
+queue.room_entered: "&a已进入该地图的匹配房间。点击&e离开&a物品（或输入 /towerwars leave）可返回大厅。"
 # {0} = 玩家显示名，{1} = 当前人数，{2} = 人数上限。
 queue.player_joined: "{0}&f 加入了队列（{1}/{2}）"
 queue.countdown_canceled: "游戏开局倒计时已取消。"

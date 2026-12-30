@@ -19,34 +19,30 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.RayTraceResult;
-
-import java.util.Collection;
 
 public class PlaceTowerListener implements Listener {
 
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = false)
     public void onPlayerRightClick(PlayerInteractEvent event) {
-        Action action = event.getAction();
-        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
-            return;
-        }
-        if (event.getHand() != null && event.getHand() != EquipmentSlot.HAND) return;
+        // RIGHT_CLICK_AIR arrives with isCancelled() == true by construction; never filter on it.
+        if (!TwInteractRules.isMainHandRightClick(event)) return;
+        JavaPlugin plugin = CustomConfig.getPlugin();
+        if (plugin == null) return;
 
         Player player = event.getPlayer();
-        ItemStack item = player.getInventory().getItemInMainHand();
+        ItemStack item = event.getItem();
 
         // Tower shortcut items (created by right-clicking a tower in the place-tower menu)
         // place their tower directly. Both branches below are identity-first: the event is
         // only cancelled after the PDC proves this is a plugin item.
-        if (ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.TOWER_SHORTCUT)) {
-            event.setCancelled(true);
+        if (ItemIdentity.is(item, plugin, ItemIdentity.TOWER_SHORTCUT)) {
+            TwInteractRules.denyVanillaUse(event);
             handleTowerShortcut(player, item);
             return;
         }
@@ -54,34 +50,48 @@ public class PlaceTowerListener implements Listener {
         // Read the PDC identity before touching the event: only the plugin-made
         // place-tower item may be intercepted. A plain armor stand (or any
         // other item) must keep its vanilla behaviour.
-        if (!ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.PLACE_TOWER)) return;
-        event.setCancelled(true);
+        if (!ItemIdentity.is(item, plugin, ItemIdentity.PLACE_TOWER)) return;
+        TwInteractRules.denyVanillaUse(event);
+
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !ListenerGuards.isInGame(twPlayer)) return;
         if (twPlayer.getTrack() == null || twPlayer.getGame() == null) return;
 
-        RayTraceResult result = player.getWorld().rayTraceEntities(player.getEyeLocation(), player.getEyeLocation().getDirection(), 30, entity -> !entity.equals(player));
-        if (result != null) {
-            Entity target = result.getHitEntity();
-            boolean found = false;
-            if (target instanceof Mob mob) {
-                Collection<Tower> towers = twPlayer.getTrack().getTowers().values();
-                for (Tower tower : towers) {
-                    if (tower.isEntityInTower(mob)) {
-                        found = true;
-                        twPlayer.openTowerMenu(tower.getLocation());
-                    }
-                }
-            }
-            if (found) return;
-        }
+        Tower ownTower = findOwnTowerUnderCrosshair(player, twPlayer);
 
         Game game = twPlayer.getGame();
         Material towerPlaceMaterial = game.getTowerPlaceMaterial();
 
         Block targetBlock = player.getTargetBlockExact(30);
-        if (targetBlock == null || targetBlock.getType() != towerPlaceMaterial) return;
-        twPlayer.clickOnBlock(targetBlock.getLocation());
+        Location targetLocation = targetBlock != null ? targetBlock.getLocation() : null;
+        TwInteractRules.PlaceTowerTargetKind kind = TwInteractRules.placeTowerTargetKind(
+                ownTower != null,
+                targetBlock != null && targetLocation != null,
+                targetBlock != null && targetBlock.getType() == towerPlaceMaterial,
+                targetLocation != null && twPlayer.getTrack().isLocationInsideTrackBounds(targetLocation));
+
+        switch (kind) {
+            case OWN_TOWER_ENTITY -> twPlayer.openTowerMenu(ownTower.getLocation());
+            case TARGET_BLOCK -> twPlayer.clickOnBlock(targetLocation);
+            // Aiming at the sky / a non-placeable block / outside lane: still open the shop,
+            // but clear the remembered placement block so nothing can be placed by accident.
+            case NO_TARGET_BLOCK -> twPlayer.openPlaceTowerInventory();
+        }
+    }
+
+    /** Returns the player's own tower entity under the crosshair within 30 blocks, or null. */
+    private Tower findOwnTowerUnderCrosshair(Player player, TWPlayer twPlayer) {
+        RayTraceResult result = player.getWorld().rayTraceEntities(
+                player.getEyeLocation(), player.getEyeLocation().getDirection(), 30, entity -> !entity.equals(player));
+        if (result == null) return null;
+        Entity target = result.getHitEntity();
+        if (!(target instanceof Mob mob)) return null;
+        for (Tower tower : twPlayer.getTrack().getTowers().values()) {
+            if (tower.isEntityInTower(mob)) {
+                return tower;
+            }
+        }
+        return null;
     }
 
     /**

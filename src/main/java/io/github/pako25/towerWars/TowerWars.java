@@ -12,6 +12,7 @@ import io.github.pako25.towerWars.editor.EditorClickListener;
 import io.github.pako25.towerWars.game.ArenaBattlefieldCleaner;
 import io.github.pako25.towerWars.game.AutoSummonManager;
 import io.github.pako25.towerWars.game.GameManager;
+import io.github.pako25.towerWars.game.MatchmakingProtectionListener;
 import io.github.pako25.towerWars.game.PlayerStats;
 import io.github.pako25.towerWars.game.PreparationListener;
 import io.github.pako25.towerWars.game.SignManager;
@@ -112,6 +113,7 @@ public class TowerWars {
         plugin.getServer().getPluginManager().registerEvents(new PlayerDeathListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new MenuListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new UpgradeTowerListener(), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new TwItemUseGuardListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new DropItemListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new HungerListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new DebugStickListener(), plugin);
@@ -119,6 +121,7 @@ public class TowerWars {
         plugin.getServer().getPluginManager().registerEvents(
                 new LobbyItemClickListener(PluginContext.get().gameManager(), PluginContext.get().skillManager()), plugin);
         plugin.getServer().getPluginManager().registerEvents(new PreparationListener(), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new MatchmakingProtectionListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(new PickupListener(), plugin);
         plugin.getServer().getPluginManager().registerEvents(PluginContext.get().signManager(), plugin);
         plugin.getServer().getPluginManager().registerEvents(PluginContext.get().projectileDespawnListener(), plugin);

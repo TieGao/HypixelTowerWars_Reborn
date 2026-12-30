@@ -19,7 +19,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -159,12 +159,18 @@ public final class AutoSummonManager implements Listener {
     // Right-click toggle
     // ------------------------------------------------------------------
 
+    // Paper 26.x dispatches entity right-clicks as PlayerInteractAtEntityEvent (its own HandlerList);
+    // PlayerInteractEntityEvent alone never receives them.
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
-    public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
+    public void onPlayerInteractEntity(PlayerInteractAtEntityEvent event) {
         // Only the main hand: the event fires once per hand.
         if (event.getHand() != EquipmentSlot.HAND) return;
 
         Player player = event.getPlayer();
+        // TW functional items (PDC tw_item tag) have their own right-click handlers;
+        // never toggle auto-summon while the player is using one of them.
+        if (plugin != null && io.github.pako25.towerWars.util.ItemIdentity.idOf(
+                player.getInventory().getItemInMainHand(), plugin) != null) return;
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInGame()) return;
 

@@ -17,7 +17,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.RayTraceResult;
@@ -30,19 +29,19 @@ import java.util.Set;
 import java.util.UUID;
 
 public class DebugStickListener implements Listener {
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = false)
     public void onPlayerRightClick(PlayerInteractEvent event) {
+        if (!TwInteractRules.isMainHandRightClick(event)) return;
         Player player = event.getPlayer();
-        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
-        ItemStack item = player.getInventory().getItemInMainHand();
+        ItemStack item = event.getItem();
 
-        if (item.getType() != Material.STICK) return;
+        if (item == null || item.getType() != Material.STICK) return;
         if (!ItemIdentity.is(item, CustomConfig.getPlugin(), ItemIdentity.DEBUG_STICK)) return;
 
+        TwInteractRules.denyVanillaUse(event);
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInGame()) return;
-        event.setCancelled(true);
 
         RayTraceResult result = player.getWorld().rayTraceEntities(player.getEyeLocation(), player.getEyeLocation().getDirection(), 30, entity -> !entity.equals(player));
         if (result == null) {
@@ -97,7 +96,7 @@ public class DebugStickListener implements Listener {
         Map<UUID, TWPlayer> allPlayers = TWPlayer.debugGetTWPlayerMap();
         Set<Track> allTracks = new LinkedHashSet<>();
         for (TWPlayer oneTwPlayer : allPlayers.values()) {
-            if (oneTwPlayer.isInGame()) {
+            if (oneTwPlayer.isInGame() && oneTwPlayer.getTrack() != null) {
                 allTracks.add(oneTwPlayer.getTrack());
             }
         }

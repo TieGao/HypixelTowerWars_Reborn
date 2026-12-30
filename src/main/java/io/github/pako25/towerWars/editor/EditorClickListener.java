@@ -3,6 +3,7 @@ package io.github.pako25.towerWars.editor;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.player.Listeners.TwInteractRules;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -12,7 +13,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -22,19 +22,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class EditorClickListener implements Listener {
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = false)
     public void onPlayerLeftClick(PlayerInteractEvent event) {
-        if (event.getAction() != Action.LEFT_CLICK_BLOCK && event.getAction() != Action.LEFT_CLICK_AIR) {
-            return;
-        }
+        if (!TwInteractRules.isMainHandLeftClick(event)) return;
 
         Player player = event.getPlayer();
-        ItemStack item = player.getInventory().getItemInMainHand();
+        ItemStack item = event.getItem();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInEditor()) return;
         ArenaEditor arenaEditor = twPlayer.getActiveArenaEditor();
         if (arenaEditor == null) return;
-        event.setCancelled(true);
+        TwInteractRules.denyVanillaUse(event);
 
         switch (item.getType()) {
             case STICK:
@@ -76,14 +74,12 @@ public class EditorClickListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = false)
     public void onPlayerRightClick(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
-            return;
-        }
+        if (!TwInteractRules.isMainHandRightClick(event)) return;
 
         Player player = event.getPlayer();
-        ItemStack item = player.getInventory().getItemInMainHand();
+        ItemStack item = event.getItem();
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInEditor()) return;
         ArenaEditor arenaEditor = twPlayer.getActiveArenaEditor();
@@ -96,7 +92,7 @@ public class EditorClickListener implements Listener {
         if (item.getType() == Material.WRITTEN_BOOK && isEditorInstructionsBook(item)) {
             return;
         }
-        event.setCancelled(true);
+        TwInteractRules.denyVanillaUse(event);
 
         switch (item.getType()) {
             case COMPASS:

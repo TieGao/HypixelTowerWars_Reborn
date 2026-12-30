@@ -242,7 +242,7 @@ public class TWPlayer implements SessionParticipant {
     }
 
     public void clickOnBlock(Location targetBlock) {
-        if (state != SessionState.PLAYING) return;
+        if (state != SessionState.PLAYING || track == null || targetBlock == null) return;
         if (track.isBlockOccupiedByTower(targetBlock)) {
             openTowerMenu(targetBlock);
         } else {
@@ -251,11 +251,32 @@ public class TWPlayer implements SessionParticipant {
     }
 
     public void openPlaceTowerInventory(Location targetBlock) {
-        if (state != SessionState.PLAYING) return;
+        if (state != SessionState.PLAYING || track == null) return;
+        if (targetBlock == null) {
+            openPlaceTowerInventory();
+            return;
+        }
         boolean onTrack = track.isLocationInsideTrackBounds(targetBlock);
         if (!onTrack) return;
 
         placeTowerClickLocation = targetBlock;
+        openPlaceTowerMenu();
+    }
+
+    /**
+     * Opens the tower shop without a pre-selected placement block (for example when
+     * right-clicking the place-tower armor stand into the air). Clears
+     * {@link #placeTowerClickLocation} so a left-click on a tower icon can never place
+     * onto a block remembered from an earlier click or an earlier match; right-clicking
+     * a tower icon still gives the reusable shortcut item as usual.
+     */
+    public void openPlaceTowerInventory() {
+        if (state != SessionState.PLAYING || track == null) return;
+        placeTowerClickLocation = null;
+        openPlaceTowerMenu();
+    }
+
+    private void openPlaceTowerMenu() {
         if (placeTowerInventory == null) {
             placeTowerInventory = new PlaceTowerInventory(plugin, this);
         }
@@ -363,7 +384,12 @@ public class TWPlayer implements SessionParticipant {
         }
         int cost = Tower.getTowerBuyCost(towerType, level, prestige);
         Location location = placeTowerClickLocation;
-        if (location == null) return false;
+        if (location == null) {
+            // Opened from the air with no target block: tell the player to aim at a
+            // lane spot (or right-click the menu entry for a shortcut item) instead of failing silently.
+            player.sendMessage(Lang.c(player, "inv.place.shortcut_invalid"));
+            return false;
+        }
         if (!track.canPlaceTower(location)) {
             // Keep the legacy message for the tower-limit case; everything
             // else is a rejected placement that must not charge anything.

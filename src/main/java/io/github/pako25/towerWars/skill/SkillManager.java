@@ -272,25 +272,41 @@ public final class SkillManager implements Listener {
         if (items != null) items.refreshAllLore(TWPlayer.getTWPlayerCollection());
     }
 
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = false)
     public void onPlayerInteract(PlayerInteractEvent event) {
         handleSkillItemUse(event);
     }
     public void handleSkillItemUse(PlayerInteractEvent event) {
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        // Main hand only: prevents offhand false positives and double handling.
+        if (event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer();
-        ItemStack item = player.getInventory().getItemInMainHand();
-        if (!ItemIdentity.is(item, plugin, ItemIdentity.SKILL_ITEM)) return;
+        ItemStack item = event.getItem();
+        if (plugin == null || !ItemIdentity.is(item, plugin, ItemIdentity.SKILL_ITEM)) return;
         event.setCancelled(true);
+        event.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
         handleSkillItemUse(player, null, event.getClickedBlock());
     }
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
+        handleSkillEntityUse(event);
+    }
+    /**
+     * Paper 26.x dispatches entity right-clicks as PlayerInteractAtEntityEvent, which has
+     * its own HandlerList and never reaches PlayerInteractEntityEvent handlers. Handle it
+     * here as well; handleSkillItemUse's 100ms dedupe and cooldown prevent double casts
+     * when PlayerInteractEvent is emitted for the same right-click.
+     */
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onPlayerInteractAtEntity(org.bukkit.event.player.PlayerInteractAtEntityEvent event) {
+        handleSkillEntityUse(event);
+    }
+    private void handleSkillEntityUse(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer();
         ItemStack item = player.getInventory().getItemInMainHand();
-        if (!ItemIdentity.is(item, plugin, ItemIdentity.SKILL_ITEM)) return;
+        if (plugin == null || !ItemIdentity.is(item, plugin, ItemIdentity.SKILL_ITEM)) return;
         TWPlayer twPlayer = TWPlayer.getTWPlayer(player.getUniqueId());
         if (twPlayer == null || !twPlayer.isInGame()) return;
         if (getActiveSkill(twPlayer) != SkillType.OVERCHARGE) return;

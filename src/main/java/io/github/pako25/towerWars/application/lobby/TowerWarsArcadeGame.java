@@ -1,30 +1,42 @@
 package io.github.pako25.towerWars.application.lobby;
 
 import io.github.arcadecore.api.ArcadeGame;
+import io.github.arcadecore.api.GameMapOption;
 import io.github.arcadecore.api.GameJoinRequest;
 import io.github.arcadecore.api.JoinResult;
 import io.github.arcadecore.api.JoinSource;
+import io.github.arcadecore.api.MapMenuMode;
+import io.github.arcadecore.api.PartySnapshot;
 import io.github.arcadecore.api.PlayerLease;
 import io.github.arcadecore.api.ReconnectDecision;
+import io.github.pako25.towerWars.application.match.MatchPermissions;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
 import io.github.pako25.towerWars.application.session.PlayerSessionService;
 import io.github.pako25.towerWars.bootstrap.PluginContext;
 import io.github.pako25.towerWars.config.CustomConfig;
+import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.domain.match.JoinOutcome;
 import io.github.pako25.towerWars.game.AutoSummonManager;
 import io.github.pako25.towerWars.game.GameManager;
+import io.github.pako25.towerWars.game.GameQueue;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.player.Commands.JoinGame;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.team.TeamMode;
+import io.github.pako25.towerWars.team.TeamRules;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -35,7 +47,9 @@ import java.util.UUID;
  * reacts to Core's callbacks here:</p>
  * <ul>
  *   <li>{@link #requestJoin(GameJoinRequest)} forwards {@code /party join towerwars ...}
- *       and the lobby selector to TowerWars' own {@link MatchService}.</li>
+ *       and Core's map-selection chest to TowerWars' own {@link MatchService}.</li>
+ *   <li>{@link #mapOptions(Player)} and {@link #mapMenuModes(Player)} feed Core's
+ *       shared 54-slot map chest with arena icons, lane/queue state and solo/team modes.</li>
  *   <li>{@link #onLobbyJoin(Player)} creates the lobby-side {@link TWPlayer}
  *       session used by TowerWars commands.</li>
  *   <li>{@link #onLobbyQuit(UUID)} discards that idle session.</li>
@@ -103,6 +117,12 @@ public final class TowerWarsArcadeGame implements ArcadeGame {
         if (twPlayer == null) {
             return JoinResult.rejected(Lang.c(player, "common.error"));
         }
+        if (request.party().inParty() && !request.party().leaderId().equals(request.requesterId())) {
+            boolean zh = isChinese(viewerLocale(player));
+            return JoinResult.rejected(Component.text(zh
+                    ? "只有队长可以开始 TowerWars 匹配。" : "Only the party leader can start TowerWars.",
+                    NamedTextColor.RED));
+        }
 
         List<String> args = request.args();
         String arena;
@@ -137,6 +157,199 @@ public final class TowerWarsArcadeGame implements ArcadeGame {
             return JoinResult.accepted(Lang.c(player, "arcade.join.queued", arena, modeName));
         }
         return JoinResult.rejected(JoinGame.failureText(player, outcome, arena, matchService));
+    }
+
+    /**
+     * Arena catalog for ArcadeCore's shared 54-slot map chest. All configured
+     * arenas are listed (busy/disabled ones stay visible with a reason) so the
+     * NPC opens the selector instead of dropping the player into the first free
+     * arena blindly. Map order follows {@code config.yml -> arenas}.
+     */
+    @Override
+    public List<GameMapOption> mapOptions(Player viewer) {
+        String locale = viewerLocale(viewer);
+        boolean zh = isChinese(locale);
+        TWPlayer viewerSession = viewer == null ? null : sessionService.get(viewer.getUniqueId());
+        boolean viewerBusy = viewerSession != null && !viewerSession.isIdle();
+        boolean permitted = viewer != null && viewer.hasPermission(MatchPermissions.PLAY);
+
+        List<GameMapOption> result = new ArrayList<>();
+        for (String arena : gameManager.getAllArenas()) {
+            if (arena == null || arena.isBlank()) continue;
+            int lanes = laneCount(arena);
+            List<Component> lore = new ArrayList<>();
+            for (String line : arenaDescription(arena, zh)) {
+                lore.add(Component.text(line, NamedTextColor.GRAY));
+            }
+            if (lanes > 0) {
+                lore.add(Component.text(zh ? "车道数 " : "Lanes ", NamedTextColor.GRAY)
+                        .append(Component.text(lanes, NamedTextColor.WHITE)));
+            }
+            GameQueue queue = gameManager.getQueueForArena(arena);
+            if (queue != null) {
+                int queued = gameManager.getPeopleQueuedForArena(arena);
+                Component modeName = Lang.c(viewer, queue.getMode() == TeamMode.TEAM
+                        ? "teams.mode_team" : "teams.mode_solo");
+                lore.add(Component.text(zh ? "排队中 " : "In queue ", NamedTextColor.GRAY)
+                        .append(Component.text(queued + "/" + queue.getMaxPlayers() + " ",
+                                NamedTextColor.WHITE))
+                        .append(modeName));
+            }
+
+            boolean enabled = gameManager.arenaExists(arena) && gameManager.isArenaEnabled(arena);
+            boolean worldReady = worldReady(arena);
+            boolean free = enabled && gameManager.isArenaFree(arena);
+            boolean available = registered && enabled && free && worldReady && permitted && !viewerBusy;
+
+            Component reason = null;
+            if (!registered) {
+                reason = localized(zh, "游戏正在关闭或尚未就绪", "Game is not ready to accept joins");
+            } else if (!permitted) {
+                reason = localized(zh, "你没有游玩 TowerWars 的权限",
+                        "You do not have permission to play TowerWars");
+            } else if (viewerBusy) {
+                reason = localized(zh, "你已经在排队或对局中", "You are already in a queue or match");
+            } else if (!enabled) {
+                reason = localized(zh, "该地图当前未启用", "This arena is disabled");
+            } else if (!worldReady) {
+                reason = localized(zh, "竞技场世界未加载", "Arena world is not loaded");
+            } else if (!free) {
+                reason = localized(zh, "竞技场已被对局或编辑器占用",
+                        "Arena is occupied by a game or editor");
+            }
+
+            result.add(new GameMapOption(arena,
+                    Component.text(arenaDisplayName(arena), NamedTextColor.GREEN),
+                    arenaIcon(arena), null, lore, available, reason, List.of(arena)));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Solo/team buttons in Core's map menu; mode args are appended after arena name. */
+    @Override
+    public List<MapMenuMode> mapMenuModes(Player viewer) {
+        boolean zh = isChinese(viewerLocale(viewer));
+        List<MapMenuMode> modes = new ArrayList<>();
+        modes.add(new MapMenuMode("solo", Lang.c(viewer, "teams.mode_solo"), Material.IRON_SWORD,
+                List.of(Component.text(zh ? "每名玩家各自占据一条车道。" : "Each player gets their own lane.",
+                        NamedTextColor.GRAY)),
+                List.of("solo")));
+        if (gameManager.isTeamModeEnabled()) {
+            int teamSize = TeamRules.teamSize(TeamMode.TEAM, Settings.getInt("teams.team_size"));
+            int minPlayers = TeamRules.minPlayers(TeamMode.TEAM, Settings.getInt("queue.min_players"),
+                    Settings.getInt("teams.min_players"));
+            modes.add(new MapMenuMode("team", Lang.c(viewer, "teams.mode_team"), Material.SHIELD,
+                    List.of(Component.text(zh ? ("每 " + teamSize + " 人一队共享一条车道。")
+                                    : ("Teams of " + teamSize + " players share a lane."), NamedTextColor.GRAY),
+                            Component.text(zh ? ("至少 " + minPlayers + " 人开局，人数需为偶数。")
+                                    : ("Starts at " + minPlayers + "+ players (even count)."), NamedTextColor.GRAY)),
+                    List.of("team")));
+        }
+        return List.copyOf(modes);
+    }
+
+    /** Parties default to team mode (solo mode is rejected for stored parties by MatchService). */
+    @Override
+    public String defaultMapMenuModeId(Player viewer) {
+        if (viewer != null && gameManager.isTeamModeEnabled()) {
+            PluginContext context = PluginContext.currentOrNull();
+            PartySnapshot party = context != null && context.arcade() != null
+                    ? context.arcade().partyOf(viewer.getUniqueId()) : null;
+            if (party != null && party.inParty()) {
+                return "team";
+            }
+        }
+        return gameManager.resolveDefaultMode().key();
+    }
+
+    private static boolean isChinese(String locale) {
+        return locale != null && locale.toLowerCase(Locale.ROOT).startsWith("zh");
+    }
+
+    private static String viewerLocale(Player viewer) {
+        return viewer == null ? Lang.defaultLocale() : Lang.localeOf(viewer);
+    }
+
+    private static Component localized(boolean zh, String zhText, String enText) {
+        return Component.text(zh ? zhText : enText, NamedTextColor.RED);
+    }
+
+    private boolean worldReady(String arena) {
+        try {
+            for (ArenaSlot slot : gameManager.slotsFor(arena)) {
+                if (slot != null && Bukkit.getWorld(slot.worldName()) != null) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to CustomConfig lookup below.
+        }
+        try {
+            FileConfiguration cfg = CustomConfig.getFileConfiguration(arena);
+            String worldName = cfg == null ? null : cfg.getString("worldName");
+            return worldName != null && Bukkit.getWorld(worldName) != null;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static int laneCount(String arena) {
+        try {
+            FileConfiguration cfg = CustomConfig.getFileConfiguration(arena);
+            List<?> spawns = cfg == null ? null : cfg.getList("trackSpawns");
+            return spawns == null ? 0 : spawns.size();
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    static String arenaDisplayName(String arena) {
+        String lower = arena.toLowerCase(Locale.ROOT);
+        switch (lower) {
+            case "arena_battlehold": return "Battlehold";
+            case "arena_pretorium": return "Pretorium";
+            case "arena_imperial": return "Imperial";
+            default:
+                String raw = lower.startsWith("arena_") ? arena.substring("arena_".length()) : arena;
+                String[] parts = raw.replace('_', ' ').trim().split("\\s+");
+                StringBuilder out = new StringBuilder();
+                for (String part : parts) {
+                    if (part.isEmpty()) continue;
+                    if (out.length() > 0) out.append(' ');
+                    out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+                }
+                return out.length() == 0 ? arena : out.toString();
+        }
+    }
+
+    private static Material arenaIcon(String arena) {
+        return switch (arena.toLowerCase(Locale.ROOT)) {
+            case "arena_battlehold", "battlehold" -> Material.GRASS_BLOCK;
+            case "arena_pretorium", "pretorium" -> Material.BRICKS;
+            case "arena_imperial", "imperial" -> Material.GOLD_BLOCK;
+            case "arena_flat", "flat" -> Material.GRASS_BLOCK;
+            default -> Material.FILLED_MAP;
+        };
+    }
+
+    private static List<String> arenaDescription(String arena, boolean zh) {
+        return switch (arena.toLowerCase(Locale.ROOT)) {
+            case "arena_battlehold", "battlehold" -> zh
+                    ? List.of("最初的塔防战争地图：城墙草地竞技场。", "直线与转弯结合，拐角处是建塔黄金位置。")
+                    : List.of("The original TowerWars map. Straight stretches",
+                            "and corners reward smart tower placement.");
+            case "arena_pretorium", "pretorium" -> zh
+                    ? List.of("红瓦螺旋庭院，车道最长，适合经济运营。", "塔位仅单格宽，考验塔位选择与组合效率。")
+                    : List.of("A long spiral track through red-roofed courtyards.",
+                            "Plots are only one block wide!");
+            case "arena_imperial", "imperial" -> zh
+                    ? List.of("金顶双塔宫殿，双入口、双出口。", "路径中段分叉，召唤的怪物在红蓝支路间交替行进！")
+                    : List.of("Two entrances and two exits with a split path.",
+                            "Summons alternate between both branches!");
+            default -> zh
+                    ? List.of("TowerWars 竞技场地图。")
+                    : List.of("TowerWars arena map.");
+        };
     }
 
     // ------------------------------------------------------------------

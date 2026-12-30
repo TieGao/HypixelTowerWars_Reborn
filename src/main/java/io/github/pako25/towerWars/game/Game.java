@@ -636,7 +636,17 @@ public class Game {
         gameManager.gameStarted(this);
         preparingPlayers.clear();
         selectedTeams.clear();
-        preparationLobby = null;
+        // Players are now on their lanes: remove the sky preparation platform
+        // (which also served as the pre-match matchmaking room) so arena
+        // worlds are not left with stray quartz/barrier boxes.
+        if (preparationLobby != null) {
+            try {
+                preparationLobby.teardown();
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Preparation lobby teardown failed in '" + arenaName + "': " + ex);
+            }
+            preparationLobby = null;
+        }
     }
 
     private void initialiseTracks(List<List<TWPlayer>> teams) throws IllegalArgumentException {

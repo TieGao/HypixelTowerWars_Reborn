@@ -79,6 +79,11 @@ public class GameManager {
         return slots.isEmpty() ? null : slots.get(0);
     }
 
+    /** First free slot for a template; used to place a matchmaking room in the match's world. */
+    public ArenaSlot freeSlotFor(String arenaName) {
+        return slotAllocator.allocate(arenaName);
+    }
+
     /** Wired once by the composition root after all instances exist. */
     public void bindCollaborators(SignManager signManager, ArcadeGateway arcade,
                                   ProjectileDespawnListener projectileDespawnListener) {
@@ -187,6 +192,7 @@ public class GameManager {
             if (q.isStartable() && !wasStartable) q.startCountdown();
             if (!q.isStartable() && wasStartable) q.cancelCountdown(true);
             if (q.isEmpty()) {
+                q.teardownMatchmakingRoom();
                 iterator.remove();
             }
         }
@@ -308,7 +314,10 @@ public class GameManager {
             if (q.getPlayers().remove(twPlayer)) {
                 twPlayer.setInLobby(false);
                 twPlayer.clearBossBar();
-                if (q.isEmpty()) iterator.remove();
+                if (q.isEmpty()) {
+                    q.teardownMatchmakingRoom();
+                    iterator.remove();
+                }
             }
         }
     }
@@ -381,12 +390,19 @@ public class GameManager {
     private void startGame(String queueKey) {
         GameQueue q = queue.get(queueKey);
         if (q == null) return;
-        ArenaSlot slot = slotAllocator.allocate(q.getArenaName());
+        // Prefer the slot whose world already hosts the queue's matchmaking
+        // room so players do not have to change worlds again when the match
+        // starts; fall back to a fresh allocation when that slot was taken.
+        ArenaSlot slot = q.getMatchmakingSlot();
+        if (slot == null || slotAllocator.isOccupied(slot)) {
+            slot = slotAllocator.allocate(q.getArenaName());
+        }
         if (slot == null) {
             plugin.getLogger().warning("Could not start a game in '" + q.getArenaName()
                     + "': every configured arena slot is occupied or unavailable.");
             q.cancelCountdown(false);
             queue.remove(queueKey);
+            q.teardownMatchmakingRoom();
             for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
                 twPlayer.clearBossBar();
                 try {
@@ -407,6 +423,15 @@ public class GameManager {
             slotAllocator.assign(slot, game.getMatchId());
             gamesById.put(game.getMatchId(), game);
             q.cancelCountdown(false);
+            if (game.isPreparing()) {
+                // The Game built its own preparation platform at the same spot
+                // and now owns the teardown of that platform.
+                q.handOffMatchmakingRoom();
+            } else {
+                // No preparation phase: players were moved straight to lanes,
+                // so the waiting platform is no longer needed.
+                q.teardownMatchmakingRoom();
+            }
             // Matches with a preparation lobby announce their start when the
             // preparation phase finishes (Game#finishPreparation).
             if (!game.isPreparing()) gameStarted(game);
@@ -441,6 +466,7 @@ public class GameManager {
                 }
             }
             queue.remove(queueKey);
+            q.teardownMatchmakingRoom();
         }
     }
 
