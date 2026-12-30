@@ -67,6 +67,11 @@ public class Sidebar {
         Player player = twPlayer.getPlayer();
         ScoreboardManagerHolder holder = new ScoreboardManagerHolder();
         Scoreboard newScoreboard = holder.newScoreboard();
+        // Carry ArcadeCore's rank teams onto TowerWars' private board so rank
+        // prefixes/colours decorate overhead name tags and Tab entries immediately.
+        if (Bukkit.getScoreboardManager() != null) {
+            PlayerNameTags.copyRankTeams(Bukkit.getScoreboardManager().getMainScoreboard(), newScoreboard);
+        }
 
         Objective newObjective = newScoreboard.registerNewObjective(
                 "tw_sb_" + player.getUniqueId().toString().substring(0, 8),
@@ -234,10 +239,35 @@ public class Sidebar {
         NamedTextColor color = track.getColor();
         Component name = colorNameComponent(player, color);
         Component line = Lang.c(player, "sidebar.track_line", name, track.getLives());
+        Component members = memberNameTags(player, track);
+        if (members != null) {
+            line = line.append(Lang.c(player, "sidebar.track_members", members));
+        }
         if (twPlayer.getTrack() != null && track.getUUID().equals(twPlayer.getTrack().getUUID())) {
             line = line.append(Lang.c(player, "sidebar.you"));
         }
         return line;
+    }
+
+    /**
+     * Rank-colored name tags of this lane's members for the right-hand sidebar.
+     * Rank prefix/colour come from ArcadeCore's mirrored rank team; unranked
+     * players keep their plain white name.
+     */
+    private static Component memberNameTags(Player viewer, Track track) {
+        List<TWPlayer> members = track.getMembers();
+        if (members == null || members.isEmpty()) return null;
+        Component result = Component.empty();
+        boolean first = true;
+        for (TWPlayer member : members) {
+            if (member == null || member.getPlayer() == null) continue;
+            String memberName = member.getPlayer().getName();
+            if (memberName == null || memberName.isEmpty()) continue;
+            if (!first) result = result.append(Component.text(", ", NamedTextColor.GRAY));
+            result = result.append(PlayerNameTags.nameTag(viewer.getScoreboard(), memberName));
+            first = false;
+        }
+        return first ? null : result;
     }
 
     /** Localized lane colour as a Component (GOLD is displayed as ORANGE). */

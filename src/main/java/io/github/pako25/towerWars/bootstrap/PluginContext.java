@@ -5,6 +5,7 @@ import io.github.pako25.towerWars.game.GameManager;
 import io.github.pako25.towerWars.game.MapEventManager;
 import io.github.pako25.towerWars.game.SignManager;
 import io.github.pako25.towerWars.player.TWPlayer;
+import io.github.pako25.towerWars.player.RankTabNameService;
 import io.github.pako25.towerWars.skill.SkillManager;
 import io.github.pako25.towerWars.api.TowerWarsService;
 import io.github.pako25.towerWars.application.api.TowerWarsServiceAdapter;
@@ -62,6 +63,7 @@ public final class PluginContext implements AutoCloseable {
     private AutoSummonManager autoSummonManager;
     private MapEventManager mapEventManager;
     private SignManager signManager;
+    private RankTabNameService rankTabNameService;
     private ArcadeApi arcadeApi;
     private ArcadeGateway arcade;
     private TowerWarsArcadeGame arcadeGame;
@@ -185,6 +187,12 @@ public final class PluginContext implements AutoCloseable {
     public SignManager signManager() {
         if (signManager == null) signManager = new SignManager(gameManager(), matchService());
         return signManager;
+    }
+
+    /** Keeps TowerWars-owned Tab names and sidebar name tags on Core's rank colors. */
+    public RankTabNameService rankTabNameService() {
+        if (rankTabNameService == null) rankTabNameService = new RankTabNameService(sessionService);
+        return rankTabNameService;
     }
 
     /**
@@ -315,6 +323,7 @@ public final class PluginContext implements AutoCloseable {
         autoSummonManager = null;
         mapEventManager = null;
         signManager = null;
+        rankTabNameService = null;
         arcadeGame = null;
         arcade = null;
         arcadeApi = null;

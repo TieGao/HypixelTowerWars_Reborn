@@ -90,6 +90,7 @@ sidebar.next_income: "&6Next income: {0}"
 sidebar.timer: "&fTimer: {0}"
 # {0} = coloured colour name, {1} = lives left.
 sidebar.track_line: "{0}&f: {1}"
+sidebar.track_members: " &8| &r{0}"
 sidebar.you: "&7 (YOU)"
 sidebar.color.black: "BLACK"
 sidebar.color.dark_blue: "DARK_BLUE"

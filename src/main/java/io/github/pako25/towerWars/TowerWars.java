@@ -104,6 +104,9 @@ public class TowerWars {
 
         // Optional replica-only map events (settings.yml -> map_events).
         PluginContext.get().mapEventManager().start(plugin);
+
+        // Rank-colored Tab names / sidebar name tags (reads Core's mirrored rank teams).
+        PluginContext.get().rankTabNameService().start(plugin);
     }
 
     private void registerEvents() {
@@ -157,6 +160,7 @@ public class TowerWars {
     }
 
     public void cleanup() {
+        safe("rank tab names", () -> PluginContext.get().rankTabNameService().stop());
         safe("highlight", () -> {
             if (highlightService != null) highlightService.stop();
         });

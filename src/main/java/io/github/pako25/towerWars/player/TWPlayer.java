@@ -197,6 +197,12 @@ public class TWPlayer implements SessionParticipant {
         SessionScope validated = SessionTransitionRules.requireTransition(state, target, scope, nextScope);
         this.state = target;
         this.scope = validated;
+        // ArcadeCore owns lobby Tab names only; while a player is in a TowerWars
+        // session (queued/preparing/playing/spectating/grace/editor) TowerWars
+        // owns the Tab row and keeps the rank prefix/color applied.
+        if (target != SessionState.IDLE && player != null && player.isOnline()) {
+            PlayerNameTags.applyTabName(player);
+        }
     }
 
     /** Convenience transition keeping the current scope (for match-bound states). */

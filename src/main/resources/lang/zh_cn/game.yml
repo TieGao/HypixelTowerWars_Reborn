@@ -90,6 +90,7 @@ sidebar.next_income: "&6下次收入：{0}"
 sidebar.timer: "&f计时：{0}"
 # {0} = 带颜色的颜色名，{1} = 剩余生命。
 sidebar.track_line: "{0}&f：{1}"
+sidebar.track_members: " &8| &r{0}"
 sidebar.you: "&7 (你)"
 sidebar.color.black: "黑色"
 sidebar.color.dark_blue: "深蓝"
