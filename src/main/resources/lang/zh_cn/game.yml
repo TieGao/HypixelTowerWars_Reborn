@@ -6,8 +6,8 @@ game.summon_protection: "&c你还不能召唤怪物（还需 {0} 秒）。"
 
 # 大厅集合倒计时（queue.countdown_seconds）。
 # {0} = 倒计时总秒数 / 剩余秒数。
-queue.countdown_started: "&e集合倒计时开始：{0} 秒后进入准备大厅。"
-queue.countdown_message: "&e将在 {0} 秒后进入准备大厅。"
+queue.countdown_started: "&e集合倒计时开始：{0} 秒后进入准备阶段。"
+queue.countdown_message: "&e将在 {0} 秒后进入准备阶段。"
 
 # --- 对局开始 / 结束 ---------------------------------------------------------
 game.started: "游戏开始"
@@ -40,14 +40,14 @@ queue.left: "你已离开队列。"
 queue.player_left: "{0}&f 离开了队列（{1}/{2}）"
 # {0} = 当前人数，{1} = 人数上限。
 queue.joined: "你加入了队列（{0}/{1}）"
-queue.room_entered: "&a已进入该地图的匹配房间。点击&e离开&a物品（或输入 /towerwars leave）可返回大厅。"
+queue.room_entered: "&a已进入该地图，等待其他玩家加入。点击&e离开&a物品（或输入 /towerwars leave）可返回大厅。"
 # {0} = 玩家显示名，{1} = 当前人数，{2} = 人数上限。
 queue.player_joined: "{0}&f 加入了队列（{1}/{2}）"
 queue.countdown_canceled: "游戏开局倒计时已取消。"
 # 大厅 BossBar：{0} = 当前人数，{1} = 人数上限。
 queue.bossbar.players: "&f玩家：{0}/{1}"
 # {0} = 剩余秒数。
-queue.bossbar.starting: "&e   准备大厅开启：{0}"
+queue.bossbar.starting: "&e   准备阶段开启：{0}"
 queue.item.leave.name: "&c离开"
 queue.item.leave.lore:
   - "右键 -> 离开"
@@ -60,14 +60,16 @@ queue.item.skill.lore:
   - "准备阶段结束前可更改"
 
 # --- 准备阶段（game.preparation_seconds）-------------------------------------
-prep.started: "&6准备阶段开始！剩余 {0} 秒。&e右键对应颜色的羊毛选择队伍，使用 /towerwars skill 或物品栏中的附魔书选择技能。"
+prep.started: "&6准备阶段开始！剩余 {0} 秒。&e右键物品栏中的羊毛选择队伍，使用 /towerwars skill 或附魔书选择技能。"
 prep.countdown: "&e距离正式开局还有 {0} 秒。"
 prep.actionbar: "&6准备阶段：&f{0}s &8| &e当前队伍：{1}"
 prep.team_none: "&7未选择"
+prep.item.team: "&e选择 {0}&e 队"
+prep.item.team.lore: "&7右键选择此队伍。"
 prep.team_selected: "&a你已加入 {0}&a 队（{1}/{2}）。"
 prep.team_full: "&c{0}&c 队已满（{1} 人）。"
 prep.auto_assigned: "&e准备时间结束，你已被自动分配到 {0}&e 队。"
-prep.left: "&e你已离开准备大厅。"
+prep.left: "&e你已离开准备阶段。"
 
 # --- 车道 / 生命 -------------------------------------------------------------
 # {0} = 带颜色的车道名，{1} = 怪物名。

@@ -1232,8 +1232,9 @@ public class TWPlayer implements SessionParticipant {
     }
 
     /**
-     * Moves the player into the pre-match preparation lobby. The Game owns
-     * teleporting and item creation so every participant follows one path.
+     * Moves the player into the in-map pre-match preparation phase. The Game
+     * owns teleporting and item creation (wool selectors, skill book) so every
+     * participant follows one path.
      */
     public void enterPreparation(Game game) {
         this.track = null;
@@ -1247,8 +1248,9 @@ public class TWPlayer implements SessionParticipant {
         player.closeInventory();
         player.setGameMode(GameMode.ADVENTURE);
         player.setAllowFlight(true);
-        player.setFlying(false);
+        player.setFlying(true);
         player.setInvulnerable(true);
+        player.setFallDistance(0F);
         player.setFoodLevel(20);
         player.setSaturation(20F);
         player.setHealth(20);
@@ -1256,7 +1258,7 @@ public class TWPlayer implements SessionParticipant {
         player.getInventory().clear();
     }
 
-    /** Leaves the preparation lobby, either back to the queue location or on disconnect. */
+    /** Leaves the in-map preparation phase, either back to the queue area or on disconnect. */
     public void exitPreparation(boolean restoreLocation) {
         if (state != SessionState.PREPARING) return;
         transitionTo(SessionState.IDLE, SessionScope.EMPTY);

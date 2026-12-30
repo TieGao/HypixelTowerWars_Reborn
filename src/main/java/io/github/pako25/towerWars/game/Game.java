@@ -20,6 +20,7 @@ import io.github.pako25.towerWars.api.event.TowerWarsLaneEliminatedEvent;
 import io.github.pako25.towerWars.application.api.ApiSnapshots;
 import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.lang.Lang;
+import io.github.pako25.towerWars.util.ItemIdentity;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
 import io.github.pako25.towerWars.team.TeamSelectionRules;
@@ -30,6 +31,8 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
@@ -105,7 +108,6 @@ public class Game {
     private boolean preparing = false;
     private final List<TWPlayer> preparingPlayers = new ArrayList<>();
     private final Map<UUID, Integer> selectedTeams = new HashMap<>();
-    private GamePreparationLobby preparationLobby;
     private int preparationLanes;
     private int preparationTicksLeft;
     private int lastPreparationSecond = -1;
@@ -407,7 +409,8 @@ public class Game {
         }
         // Normally closeTrack/gameEnd clean everything, but an error or a jar
         // from an older session may have left battle entities in the world.
-        // Sweep the arena footprint before building/entering the new lobby.
+        // Sweep the arena footprint before entering the preparation phase in
+        // the map itself.
         // Skip the sweep when another live game shares this world.
         if (!anotherGameUsesWorld(arenaWorld)) {
             int removed = ArenaBattlefieldCleaner.cleanupArena(plugin, arenaWorld, spawns, arenaName);
@@ -415,9 +418,10 @@ public class Game {
                     + "' removed " + removed + " stale battle entities.");
         }
 
-        int arenaIndex = gameManager.getAllArenas().indexOf(arenaName);
-        this.preparationLobby = new GamePreparationLobby(plugin, arenaWorld, arenaName, arenaIndex);
-        this.preparationLobby.ensureBuilt();
+        Location waitingSpot = ArenaWaitingSpot.resolve(arenaName, arenaWorld);
+        if (waitingSpot == null) {
+            throw new IllegalArgumentException("Arena '" + arenaName + "' has no waiting spot for preparation.");
+        }
 
         preparing = true;
         preparingPlayers.clear();
@@ -435,13 +439,33 @@ public class Game {
         lastPreparationSecond = seconds;
         for (TWPlayer twPlayer : preparingPlayers) {
             twPlayer.enterPreparation(this);
-            twPlayer.getPlayer().teleport(preparationLobby.getSpawnLocation());
-            GameQueue.givePreparationSkillItem(twPlayer);
+            twPlayer.getPlayer().teleport(waitingSpot);
+            givePreparationItems(twPlayer);
         }
         for (TWPlayer twPlayer : preparingPlayers) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.started", seconds));
             sendPreparationActionBar(twPlayer);
         }
+    }
+
+    /** Hands out the skill book, coloured wool team selectors and the leave clock inside the map. */
+    private void givePreparationItems(TWPlayer twPlayer) {
+        Player player = twPlayer.getPlayer();
+        JavaPlugin plugin = CustomConfig.getPlugin();
+        if (player == null || plugin == null) return;
+        GameQueue.givePreparationSkillItem(twPlayer);
+        for (int lane = 0; lane < preparationLanes; lane++) {
+            ItemStack wool = new ItemStack(PreparationWool.woolForLane(lane));
+            ItemMeta meta = wool.getItemMeta();
+            if (meta != null) {
+                meta.displayName(Lang.c(player, "prep.item.team", teamLabel(twPlayer, lane)));
+                meta.lore(List.of(Lang.c(player, "prep.item.team.lore")));
+                wool.setItemMeta(meta);
+            }
+            ItemIdentity.markTeamWool(wool, plugin, lane);
+            player.getInventory().setItem(1 + lane, wool);
+        }
+        GameQueue.giveLeaveItem(twPlayer);
     }
 
     private void tickPreparation() {
@@ -484,11 +508,6 @@ public class Game {
         if (lane < 0 || lane >= colors.size()) return Component.text(String.valueOf(lane));
         NamedTextColor color = colors.get(lane);
         return Sidebar.colorNameComponent(twPlayer.getPlayer(), color);
-    }
-
-    /** @return zero-based lane of the clicked wool selector, or -1 */
-    public int getPreparationTeamAt(org.bukkit.block.Block block) {
-        return preparing && preparationLobby != null ? preparationLobby.teamAt(block) : -1;
     }
 
     public boolean isPreparing() {
@@ -636,17 +655,6 @@ public class Game {
         gameManager.gameStarted(this);
         preparingPlayers.clear();
         selectedTeams.clear();
-        // Players are now on their lanes: remove the sky preparation platform
-        // (which also served as the pre-match matchmaking room) so arena
-        // worlds are not left with stray quartz/barrier boxes.
-        if (preparationLobby != null) {
-            try {
-                preparationLobby.teardown();
-            } catch (RuntimeException ex) {
-                plugin.getLogger().warning("Preparation lobby teardown failed in '" + arenaName + "': " + ex);
-            }
-            preparationLobby = null;
-        }
     }
 
     private void initialiseTracks(List<List<TWPlayer>> teams) throws IllegalArgumentException {
@@ -1172,14 +1180,6 @@ public class Game {
         preparing = false;
         preparingPlayers.clear();
         selectedTeams.clear();
-        if (preparationLobby != null) {
-            try {
-                preparationLobby.teardown();
-            } catch (RuntimeException ex) {
-                plugin.getLogger().warning("Preparation lobby teardown failed in '" + arenaName + "': " + ex);
-            }
-        }
-        preparationLobby = null;
         // Tracks that never reached their normal close path (partial start,
         // internal error, or a lane eliminated only for the current round of a
         // multi-round match) must still release any unsettled players and

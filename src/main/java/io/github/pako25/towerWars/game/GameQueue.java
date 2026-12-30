@@ -54,11 +54,9 @@ public class GameQueue {
     private final int minPlayers;
     private final int startWaitTime = Math.max(1, Settings.getInt("queue.countdown_seconds"));
     private final GameManager gameManager;
-    /** Generated per-map matchmaking room (the sky preparation platform); null with a custom lobbyLocation. */
-    private GamePreparationLobby matchmakingLobby;
-    /** Where queued players wait for this map; null keeps the legacy shared-lobby queue behaviour. */
-    private final Location matchmakingSpawn;
-    /** Slot chosen for the waiting room so the match starts in the same world. */
+    /** Where queued players wait inside the selected map; null keeps the legacy shared-lobby queue behaviour. */
+    private final Location waitingSpawn;
+    /** Slot chosen for the waiting spot so the match starts in the same world. */
     private final ArenaSlot matchmakingSlot;
 
     private final ArrayList<TWPlayer> players = new ArrayList<>();
@@ -84,7 +82,7 @@ public class GameQueue {
                 Settings.getInt("queue.min_players"), Settings.getInt("teams.min_players"));
 
         this.matchmakingSlot = resolveMatchmakingSlot(arenaName);
-        this.matchmakingSpawn = resolveMatchmakingSpawn(arenaName, cfg, this.matchmakingSlot);
+        this.waitingSpawn = resolveWaitingSpawn(arenaName, cfg, this.matchmakingSlot);
         addPlayer(player);
     }
 
@@ -193,7 +191,6 @@ public class GameQueue {
             }
             updateBossBars();
             if (gameManager.getSignManager() != null) gameManager.getSignManager().updateSigns();
-            if (players.isEmpty()) teardownMatchmakingRoom();
             return true;
         }
         return false;
@@ -213,11 +210,12 @@ public class GameQueue {
         sendPlayerJoinMessage(twPlayer);
 
         // ArcadeCore already captured the lobby baseline and owns the lobby
-        // world/HUD. The player stays in the shared lobby while queued.
+        // world/HUD. The player is teleported into the selected arena map
+        // below; Core keeps a QUEUED lease and restores the lobby on release.
         twPlayer.getPlayer().setGameMode(GameMode.ADVENTURE);
         twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
         giveLobbyItems(twPlayer);
-        enterMatchmakingRoom(twPlayer);
+        enterMapWaitingArea(twPlayer);
 
         if (isStartable()) {
             startCountdown();
@@ -252,11 +250,10 @@ public class GameQueue {
             twPlayer.releaseLeaseForQueueExit();
         }
         players.clear();
-        teardownMatchmakingRoom();
     }
 
     // ------------------------------------------------------------------
-    // Per-map matchmaking room
+    // In-map waiting area (no sky platform)
     // ------------------------------------------------------------------
 
     /** Picks the free arena slot whose world will host both the waiting room and the match. */
@@ -275,15 +272,8 @@ public class GameQueue {
         }
     }
 
-    /**
-     * Resolves (and, for generated rooms, builds) the place where players wait
-     * after picking this map. Arena configs may set an explicit
-     * {@code lobbyLocation: [x, y, z]}; otherwise the existing per-arena
-     * preparation platform high above the arena world doubles as the
-     * matchmaking room, so the countdown, team selection and match all happen
-     * inside the chosen map just like Zombies enters its map on selection.
-     */
-    private Location resolveMatchmakingSpawn(String arenaName, FileConfiguration cfg, ArenaSlot slot) {
+    /** Resolves the waiting spot inside the selected arena map (lobbyLocation / playerSpawn / first lane spawn). */
+    private Location resolveWaitingSpawn(String arenaName, FileConfiguration cfg, ArenaSlot slot) {
         JavaPlugin plugin = CustomConfig.getPlugin();
         if (plugin == null) return null;
         World world = null;
@@ -295,93 +285,46 @@ public class GameQueue {
             if (worldName != null) world = plugin.getServer().getWorld(worldName);
         }
         if (world == null) {
-            plugin.getLogger().warning("Could not find an arena world for matchmaking room of '" + arenaName + "'.");
+            plugin.getLogger().warning("Could not find an arena world for the waiting area of '" + arenaName + "'.");
             return null;
         }
-        Location configured = readConfiguredLobbyLocation(cfg, world);
-        if (configured != null) return configured;
-        int arenaIndex = Math.max(0, gameManager == null ? 0 : gameManager.getAllArenas().indexOf(arenaName));
-        try {
-            GamePreparationLobby room = new GamePreparationLobby(plugin, world, arenaName, arenaIndex);
-            room.ensureBuilt();
-            this.matchmakingLobby = room;
-            return room.getSpawnLocation();
-        } catch (RuntimeException ex) {
-            plugin.getLogger().warning("Could not build matchmaking room for '" + arenaName
-                    + "' in world '" + world.getName() + "': " + ex);
-            return null;
-        }
+        return ArenaWaitingSpot.resolve(arenaName, world);
     }
 
-    /** Legacy documented {@code lobbyLocation: [x, y, z]} override (lands two blocks above the point). */
-    private static Location readConfiguredLobbyLocation(FileConfiguration cfg, World world) {
-        if (cfg == null) return null;
-        List<?> raw = cfg.getList("lobbyLocation");
-        if (raw == null || raw.size() != 3) return null;
-        try {
-            double x = ((Number) raw.get(0)).doubleValue();
-            double y = ((Number) raw.get(1)).doubleValue();
-            double z = ((Number) raw.get(2)).doubleValue();
-            return new Location(world, x, y + 2.0, z);
-        } catch (RuntimeException ignored) {
-            return null;
-        }
-    }
-
-    /** Teleports a newly queued player into this map's matchmaking room. */
-    private void enterMatchmakingRoom(TWPlayer twPlayer) {
+    /** Teleports a newly queued player straight into the selected arena map. */
+    private void enterMapWaitingArea(TWPlayer twPlayer) {
         Player player = twPlayer == null ? null : twPlayer.getPlayer();
-        if (player == null || !player.isOnline() || matchmakingSpawn == null) return;
+        if (player == null || !player.isOnline() || waitingSpawn == null) return;
         player.closeInventory();
         player.setGameMode(GameMode.ADVENTURE);
-        if (!player.teleport(matchmakingSpawn)) {
+        if (!player.teleport(waitingSpawn)) {
             JavaPlugin plugin = CustomConfig.getPlugin();
             if (plugin != null) {
                 plugin.getLogger().warning("Could not teleport " + player.getName()
-                        + " into the matchmaking room for '" + arenaName + "'.");
+                        + " into the map waiting area for '" + arenaName + "'.");
             }
             return;
         }
-        protectInMatchmakingRoom(player);
+        protectInWaitingArea(player);
         player.sendMessage(Lang.c(player, "queue.room_entered"));
     }
 
     /**
      * Core clears its lobby buffs when a leased player leaves a lobby world, so
-     * the matchmaking room restores the safe waiting state itself.
+     * the in-map waiting area restores the safe waiting state itself.
      */
-    private static void protectInMatchmakingRoom(Player player) {
+    private static void protectInWaitingArea(Player player) {
         player.setFallDistance(0F);
         player.setFireTicks(0);
         player.setHealth(20.0);
         player.setFoodLevel(20);
         player.setSaturation(20F);
-        player.setAllowFlight(false);
-        player.setFlying(false);
+        player.setAllowFlight(true);
+        player.setFlying(true);
         player.setInvulnerable(true);
     }
 
-    /** Removes the generated matchmaking platform when the queue ends without a match. */
-    public void teardownMatchmakingRoom() {
-        GamePreparationLobby room = matchmakingLobby;
-        matchmakingLobby = null;
-        if (room == null) return;
-        try {
-            room.teardown();
-        } catch (RuntimeException ex) {
-            JavaPlugin plugin = CustomConfig.getPlugin();
-            if (plugin != null) {
-                plugin.getLogger().warning("Matchmaking room teardown failed for '" + arenaName + "': " + ex);
-            }
-        }
-    }
-
-    /** Hands the generated platform to the match that is starting (its cleanup owns teardown). */
-    public void handOffMatchmakingRoom() {
-        matchmakingLobby = null;
-    }
-
-    /** Slot chosen for the waiting room; the match should start in that same world. */
+    /** Slot chosen for the waiting spot; the match should start in that same world. */
     public ArenaSlot getMatchmakingSlot() {
         return matchmakingSlot;
     }
@@ -390,13 +333,7 @@ public class GameQueue {
         Player player = twPlayer.getPlayer();
         JavaPlugin plugin = CustomConfig.getPlugin();
 
-        ItemStack leaveItem = new ItemStack(Material.CLOCK);
-        ItemMeta leaveItemMeta = leaveItem.getItemMeta();
-        leaveItemMeta.displayName(Lang.c(player, "queue.item.leave.name"));
-        leaveItemMeta.lore(Lang.list(player, "queue.item.leave.lore"));
-        leaveItem.setItemMeta(leaveItemMeta);
-        ItemIdentity.mark(leaveItem, plugin, ItemIdentity.LOBBY_LEAVE);
-        player.getInventory().setItem(8, leaveItem);
+        giveLeaveItem(twPlayer);
 
         ItemStack statsItem = new ItemStack(Material.DARK_OAK_SIGN);
         ItemMeta statsItemMeta = statsItem.getItemMeta();
@@ -407,6 +344,20 @@ public class GameQueue {
         player.getInventory().setItem(7, statsItem);
 
         givePreparationSkillItem(twPlayer);
+    }
+
+    /** Leave-queue clock shared by the queue lobby and the in-map preparation phase. */
+    public static void giveLeaveItem(TWPlayer twPlayer) {
+        if (twPlayer == null || twPlayer.getPlayer() == null) return;
+        Player player = twPlayer.getPlayer();
+        JavaPlugin plugin = CustomConfig.getPlugin();
+        ItemStack leaveItem = new ItemStack(Material.CLOCK);
+        ItemMeta leaveItemMeta = leaveItem.getItemMeta();
+        leaveItemMeta.displayName(Lang.c(player, "queue.item.leave.name"));
+        leaveItemMeta.lore(Lang.list(player, "queue.item.leave.lore"));
+        leaveItem.setItemMeta(leaveItemMeta);
+        ItemIdentity.mark(leaveItem, plugin, ItemIdentity.LOBBY_LEAVE);
+        player.getInventory().setItem(8, leaveItem);
     }
 
     /** Skill selector shared by the queue lobby and the in-arena preparation lobby. */

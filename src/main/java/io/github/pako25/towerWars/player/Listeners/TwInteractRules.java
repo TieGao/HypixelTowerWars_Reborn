@@ -83,17 +83,6 @@ public final class TwInteractRules {
         return PlaceTowerTargetKind.NO_TARGET_BLOCK;
     }
 
-    /**
-     * Preparation wool team selection compatibility: while preparing, a right-click
-     * directly on team wool must stay uncancelled for PreparationListener
-     * (HIGHEST, ignoreCancelled = true) to run {@code selectTeam}.
-     */
-    public static boolean shouldLeaveForTeamWool(boolean preparing,
-                                                 boolean hasClickedBlock,
-                                                 int preparationTeamLane) {
-        return preparing && hasClickedBlock && preparationTeamLane >= 0;
-    }
-
     /** Pure routing for lobby/preparation items once their PDC identity has been read. */
     public enum LobbyAction {
         LEAVE_QUEUE,

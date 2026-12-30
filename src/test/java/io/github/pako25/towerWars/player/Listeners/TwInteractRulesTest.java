@@ -197,19 +197,6 @@ class TwInteractRulesTest {
                 TwInteractRules.lobbyAction("some_other_plugin_item", true, true));
     }
 
-    @Test
-    void preparationWoolBypassOnlyForPreparingWoolClicksWithTeamLane() {
-        assertTrue(TwInteractRules.shouldLeaveForTeamWool(true, true, 0));
-        assertTrue(TwInteractRules.shouldLeaveForTeamWool(true, true, 3));
-
-        // Air click (no clicked block) and non-wool block (lane = -1) still open the skill menu.
-        assertFalse(TwInteractRules.shouldLeaveForTeamWool(true, false, -1));
-        assertFalse(TwInteractRules.shouldLeaveForTeamWool(true, true, -1));
-
-        // Queue lobby never uses team wool selection.
-        assertFalse(TwInteractRules.shouldLeaveForTeamWool(false, true, 0));
-    }
-
     // ------------------------------------------------------------------
     // Upgrade bottle guard predicates
     // ------------------------------------------------------------------
