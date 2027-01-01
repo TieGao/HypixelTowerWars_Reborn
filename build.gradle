@@ -36,7 +36,7 @@ configurations {
 
 // ArcadeCore API jar (shared lobby / party / lease layer). Compile-time only:
 // the plugin declares `depend: [ArcadeCore]` and never shades these classes.
-def arcadeCoreJar = file('G:/HypixelZombies/ArcadeCore/dist/ArcadeCore-0.1.0.jar')
+def arcadeCoreJar = file('G:/HypixelZombies/ArcadeCore/dist/ArcadeCore-1.0.0.jar')
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
