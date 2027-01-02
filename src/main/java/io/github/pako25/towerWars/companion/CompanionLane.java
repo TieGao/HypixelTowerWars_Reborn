@@ -4,6 +4,7 @@ import io.github.pako25.towerWars.arena.MobData.MobState;
 import io.github.pako25.towerWars.arena.MobData.MobStates;
 import io.github.pako25.towerWars.arena.MobSummoner;
 import io.github.pako25.towerWars.arena.MobType;
+import io.github.pako25.towerWars.arena.TWMob;
 import io.github.pako25.towerWars.arena.Track;
 import io.github.pako25.towerWars.game.AutoSummonRules;
 import io.github.pako25.towerWars.player.TWPlayer;
@@ -12,7 +13,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
@@ -135,6 +138,7 @@ public final class CompanionLane implements MobSummoner {
         MobStates mobStates = track.getMobStates();
         MobState baseState = mobStates == null ? null : mobStates.getMobState(baseType);
         if (baseState == null || baseState.isAdvanced() || !baseState.isSummonable()) return false;
+        if (!pastEarlyTowerFloor()) return false;
         int income = track.getTeamState().getIncome();
         if (income < baseState.getIncomeToUnlock()) return false;
         autoSummonBaseType = baseType;
@@ -201,7 +205,7 @@ public final class CompanionLane implements MobSummoner {
         }
         int cost = stateToSummon.getCost(income);
         int gain = stateToSummon.getIncome(income);
-        if (cost <= 0 || cost > difficulty.mobBudget(track.getTeamState().getCoin())) return;
+        if (cost <= 0 || cost > mobBudgetNow()) return;
         track.summonMobForLane(typeToSummon, this, cost, gain);
     }
 
@@ -245,6 +249,22 @@ public final class CompanionLane implements MobSummoner {
     // Situation / purchases
     // ------------------------------------------------------------------
 
+    /** True once the lane has rushed enough towers for monster spending to start. */
+    private boolean pastEarlyTowerFloor() {
+        int target = Math.min(difficulty.targetTowers(),
+                Math.min(difficulty.towerCap(), track.getMaxTowers()));
+        int earlyFloor = Math.min(difficulty.earlyTowerFloor(), target);
+        return track.getTowers().size() >= earlyFloor;
+    }
+
+    /** Monster budget including the tower-savings lock and early rush gate. */
+    private int mobBudgetNow() {
+        if (!pastEarlyTowerFloor()) return 0;
+        CompanionSituation current = situation();
+        int goal = brain.nextTowerGoalCost(current, market);
+        return difficulty.mobBudget(track.getTeamState().getCoin(), goal);
+    }
+
     private CompanionSituation situation() {
         LaneEconomyView view = new LaneEconomyView(
                 track.getTeamState().getCoin(),
@@ -261,7 +281,17 @@ public final class CompanionLane implements MobSummoner {
             towers.add(new CompanionTowerState(tower.getTowerType(),
                     tower.getLevel(), tower.getPrestige()));
         }
-        return new CompanionSituation(view, towers);
+        Set<CompanionThreat> threats = EnumSet.noneOf(CompanionThreat.class);
+        Set<TWMob> activeMobs = track.getActiveMobs();
+        if (activeMobs != null) {
+            synchronized (activeMobs) {
+                for (TWMob mob : activeMobs) {
+                    if (mob == null || !mob.isAlive() || mob.getMobType() == null) continue;
+                    threats.addAll(CompanionThreat.of(mob.getMobType()));
+                }
+            }
+        }
+        return new CompanionSituation(view, towers, threats);
     }
 
     private void applyTower(CompanionTowerPlan plan) {

@@ -80,14 +80,31 @@ public enum CompanionDifficulty {
         return autoSummonPercent;
     }
 
+    /** Number of towers rushed before the gold reserve starts to apply. */
+    public int earlyTowerFloor() {
+        return 3;
+    }
+
+    /** Gold this lane may spend on one monster right now (no tower savings lock). */
+    public int mobBudget(int gold) {
+        return mobBudget(gold, Integer.MAX_VALUE);
+    }
+
     /**
      * Gold this lane may spend on one monster right now. Only a share of the
-     * surplus above the reserve is used for monsters so the rest can still grow
-     * into the next tower upgrade or prestige.
+     * surplus above the reserve is used for monsters, and once the surplus
+     * reaches half of the next tower-action cost the monster budget locks to
+     * zero so the lane always accumulates enough to actually buy that tower or
+     * upgrade. Without this lock cheap auto-summon monsters can keep the gold
+     * at a fixed equilibrium forever and starve tower growth.
      */
-    public int mobBudget(int gold) {
+    public int mobBudget(int gold, int nextTowerGoalCost) {
         int surplus = gold - goldReserve;
         if (surplus <= 0) return 0;
+        if (nextTowerGoalCost > 0 && nextTowerGoalCost != Integer.MAX_VALUE) {
+            int lockFrom = Math.max(1, (nextTowerGoalCost + 1) / 2);
+            if (surplus >= lockFrom) return 0;
+        }
         return (int) ((long) surplus * mobSpendPercent / 100L);
     }
 
