@@ -5,10 +5,12 @@ import io.github.arcadecore.api.GameMapOption;
 import io.github.arcadecore.api.GameJoinRequest;
 import io.github.arcadecore.api.JoinResult;
 import io.github.arcadecore.api.JoinSource;
+import io.github.arcadecore.api.LeaveLobbyResult;
 import io.github.arcadecore.api.MapMenuMode;
 import io.github.arcadecore.api.PartySnapshot;
 import io.github.arcadecore.api.PlayerLease;
 import io.github.arcadecore.api.ReconnectDecision;
+import io.github.arcadecore.api.RejoinResult;
 import io.github.pako25.towerWars.application.match.MatchPermissions;
 import io.github.pako25.towerWars.application.match.MatchService;
 import io.github.pako25.towerWars.application.match.ReconnectGraceService;
@@ -18,6 +20,7 @@ import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.domain.match.JoinOutcome;
+import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.game.AutoSummonManager;
 import io.github.pako25.towerWars.game.GameManager;
 import io.github.pako25.towerWars.game.GameQueue;
@@ -444,6 +447,67 @@ public final class TowerWarsArcadeGame implements ArcadeGame {
             }
         }
         return ReconnectDecision.ABANDON;
+    }
+
+    /**
+     * Unified return-to-lobby hook used by ArcadeCore's /lobby, /zoo and /hub.
+     * Runs the same voluntary-leave pipeline as /towerwars leave: queue
+     * removal, preparation-room exit, match forfeit / team-member removal,
+     * spectator exit, sidebar/inventory/effect cleanup and the Core lease
+     * release (Core then restores the lobby baseline and returns the player
+     * to the lab sub-lobby).
+     */
+    @Override
+    public LeaveLobbyResult leaveToLobby(Player player, PlayerLease lease) {
+        if (player == null || !player.isOnline()) {
+            return LeaveLobbyResult.REFUSED;
+        }
+        TWPlayer twPlayer = sessionService.get(player.getUniqueId());
+        if (twPlayer == null) {
+            releaseLease(player.getUniqueId());
+            return LeaveLobbyResult.HANDLED;
+        }
+        if (twPlayer.state() == SessionState.EDITING) {
+            player.sendMessage(Lang.c(player, "command.in_editor"));
+            return LeaveLobbyResult.REFUSED;
+        }
+        if (twPlayer.isIdle()) {
+            releaseLease(player.getUniqueId());
+            return LeaveLobbyResult.HANDLED;
+        }
+        gameManager.leaveQueue(twPlayer);
+        if (!twPlayer.isIdle()) {
+            // Defensive: any state leaveQueue did not settle is aborted so no
+            // stale match/queue participation can survive the lobby return.
+            try {
+                twPlayer.abortGame();
+            } catch (RuntimeException ex) {
+                CustomConfig.getPlugin().getLogger().warning(
+                        "Lobby leave cleanup failed for " + player.getUniqueId() + ": " + ex);
+            }
+        }
+        releaseLease(player.getUniqueId());
+        return LeaveLobbyResult.HANDLED;
+    }
+
+    /**
+     * Unified /rejoin hook: restores a TowerWars participant whose match is
+     * still inside the reconnect-grace window. Normal matchmaking and
+     * voluntary /lobby forfeits do not leave rejoin state, so those players
+     * are reported as not eligible and Core keeps asking other games.
+     */
+    @Override
+    public RejoinResult requestRejoin(Player player) {
+        if (player == null || !player.isOnline()) {
+            return RejoinResult.notEligible();
+        }
+        TWPlayer existing = sessionService.get(player.getUniqueId());
+        if (existing == null || existing.state() != SessionState.RECONNECT_GRACE) {
+            return RejoinResult.notEligible();
+        }
+        return existing.restoreAfterReconnect(player)
+                ? RejoinResult.rejoined()
+                : RejoinResult.notEligible();
     }
 
     /** Releases the player's lease through the gateway stored in the plugin context. */
