@@ -267,9 +267,10 @@ public final class CompanionLane implements MobSummoner {
     private void applyTower(CompanionTowerPlan plan) {
         if (plan == null) return;
         if (plan.isBaseTower()) {
-            List<Location> spots = track.findTowerSpots(1);
-            if (spots.isEmpty()) return;
-            track.placeTowerForLane(plan.type(), spots.get(0), plan.level(), plan.prestige());
+            int range = market.towerRange(plan.type(), plan.level(), plan.prestige());
+            Location spot = track.findTowerSpotForCompanion(range, 4);
+            if (spot == null) return;
+            track.placeTowerForLane(plan.type(), spot, plan.level(), plan.prestige());
             return;
         }
         // Upgrade (prestige == 0) or prestige specialization (prestige > 0):

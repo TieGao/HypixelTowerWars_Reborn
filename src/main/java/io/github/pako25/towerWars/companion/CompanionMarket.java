@@ -24,6 +24,14 @@ public interface CompanionMarket {
     /** Monsters a lane with this income may buy, already resolved to their shop form. */
     List<MobOffer> mobOffers(int income);
 
+    /**
+     * Attack range used to score tower placement spots. Production reads the
+     * live towerConfig; other markets fall back to a conservative default.
+     */
+    default int towerRange(TowerType type, int level, int prestige) {
+        return 8;
+    }
+
     /** Last normal level of a tower type, or 0 when the type is unavailable. */
     default int towerMaxLevel(TowerType type) {
         if (type == null) return 0;

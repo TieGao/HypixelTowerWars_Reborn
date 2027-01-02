@@ -38,6 +38,18 @@ public final class LiveCompanionMarket implements CompanionMarket {
     }
 
     @Override
+    public int towerRange(TowerType type, int level, int prestige) {
+        if (type == null) return 8;
+        FileConfiguration cfg = CustomConfig.getFileConfiguration("towerConfig");
+        if (cfg == null) return 8;
+        String path = prestige == 0
+                ? type.name() + ".levels." + level
+                : type.name() + ".prestiges." + prestige;
+        int range = cfg.getInt(path + ".range", 8);
+        return range > 0 ? range : 8;
+    }
+
+    @Override
     public List<MobOffer> mobOffers(int income) {
         if (mobStates == null) return List.of();
         List<MobOffer> offers = new ArrayList<>();

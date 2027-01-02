@@ -10,6 +10,7 @@ import io.github.pako25.towerWars.game.Game;
 import io.github.pako25.towerWars.player.Sidebar;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.companion.CompanionTowerPlacement;
 import io.github.pako25.towerWars.domain.mode.RoundResetRules;
 import io.github.pako25.towerWars.domain.mode.StealLifeCompensationRules;
 import io.github.pako25.towerWars.application.event.GameEvents;
@@ -43,6 +44,8 @@ public class Track {
     private final Map<io.github.pako25.towerWars.domain.ownership.BlockKey, Tower> placedTowers = new HashMap<>();
     /** Cached tower-pad locations of this lane; built lazily on the first companion decision. */
     private List<Location> towerSpotCache;
+    /** Cached points sampled along every configured monster path for companion placement. */
+    private List<CompanionTowerPlacement.Point> towerRouteSampleCache;
 
     private static io.github.pako25.towerWars.domain.ownership.BlockKey key(Location location) {
         return io.github.pako25.towerWars.infrastructure.ownership.BlockKeys.of(location);
@@ -603,6 +606,86 @@ public class Track {
             }
         }
         return spots;
+    }
+
+    /**
+     * Picks a legal, well-placed tower spot for a companion lane.
+     *
+     * <p>Unlike {@link #findTowerSpots(int)}, which always walks outward from
+     * {@code trackSpawn} and therefore clusters towers at one end of the lane,
+     * this method scores every legal pad block by how much of the monsters'
+     * route the tower's actual range would newly cover (see
+     * {@link CompanionTowerPlacement}). Towers therefore spread along the whole
+     * path, fill gaps between standing towers and favour bends / parallel legs
+     * where one tower can hit the route several times.</p>
+     */
+    public Location findTowerSpotForCompanion(int towerRange, int minSpacing) {
+        if (!alive || trackSpawn.getWorld() == null || !hasSpaceLeft()) return null;
+        World world = trackSpawn.getWorld();
+        Material placeMaterial = resolvePlaceMaterial();
+        if (placeMaterial == null) return null;
+        int[] bounds = getBlockBounds();
+        int baseY = trackSpawn.getBlockY();
+
+        List<Location> legal = new ArrayList<>();
+        List<CompanionTowerPlacement.Point> candidatePoints = new ArrayList<>();
+        for (Location candidate : towerSpotCandidates(world, placeMaterial, bounds, baseY)) {
+            if (!canPlaceTower(candidate)) continue;
+            legal.add(candidate);
+            candidatePoints.add(toPlacementPoint(candidate));
+        }
+        if (legal.isEmpty()) return null;
+
+        List<CompanionTowerPlacement.StandingTower> standing = new ArrayList<>();
+        for (Tower tower : placedTowers.values()) {
+            if (tower == null || tower.getLocation() == null) continue;
+            standing.add(new CompanionTowerPlacement.StandingTower(
+                    toPlacementPoint(tower.getLocation()), tower.getRange()));
+        }
+        int index = CompanionTowerPlacement.chooseIndex(
+                candidatePoints, routeSamplePoints(), standing, towerRange, minSpacing);
+        if (index >= 0 && index < legal.size()) return legal.get(index);
+        // No spot in range of the route (unusual geometry): keep the old safe fallback.
+        List<Location> fallback = findTowerSpots(1);
+        return fallback.isEmpty() ? null : fallback.get(0);
+    }
+
+    private static CompanionTowerPlacement.Point toPlacementPoint(Location location) {
+        return new CompanionTowerPlacement.Point(location.getX(), location.getY(), location.getZ());
+    }
+
+    /** Uniformly sampled points along every configured monster path, cached per lane. */
+    private List<CompanionTowerPlacement.Point> routeSamplePoints() {
+        if (towerRouteSampleCache != null) return towerRouteSampleCache;
+        List<CompanionTowerPlacement.Point> samples = new ArrayList<>();
+        double baseX = trackSpawn.getX();
+        double baseY = trackSpawn.getY();
+        double baseZ = trackSpawn.getZ();
+        for (ArrayList<Vector> path : paths) {
+            if (path == null || path.isEmpty()) continue;
+            for (int i = 0; i < path.size(); i++) {
+                Vector current = path.get(i);
+                if (i > 0) {
+                    Vector previous = path.get(i - 1);
+                    double dx = current.getX() - previous.getX();
+                    double dy = current.getY() - previous.getY();
+                    double dz = current.getZ() - previous.getZ();
+                    double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    int steps = Math.max(0, (int) Math.floor(length));
+                    for (int step = 1; step < steps; step++) {
+                        double t = (double) step / (double) steps;
+                        samples.add(new CompanionTowerPlacement.Point(
+                                baseX + previous.getX() + dx * t,
+                                baseY + previous.getY() + dy * t,
+                                baseZ + previous.getZ() + dz * t));
+                    }
+                }
+                samples.add(new CompanionTowerPlacement.Point(
+                        baseX + current.getX(), baseY + current.getY(), baseZ + current.getZ()));
+            }
+        }
+        towerRouteSampleCache = List.copyOf(samples);
+        return towerRouteSampleCache;
     }
 
     /** True when an already placed tower stands within {@code gap} blocks (horizontally). */
