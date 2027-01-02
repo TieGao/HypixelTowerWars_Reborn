@@ -481,7 +481,7 @@ public class GameManager {
             GameQueue q = entry.getValue();
             if (!q.containsPlayer(twPlayer)) continue;
             if (q.getModeDefinition().queuePolicy().canForceStart(q.getPlayers().size(),
-                    q.getMinPlayers(), requiresMinPlayers)) {
+                    q.getEffectiveMinPlayers(), requiresMinPlayers)) {
                 String key = entry.getKey();
                 startGame(key);
                 queue.remove(key);
@@ -491,7 +491,7 @@ public class GameManager {
                 if (count < size || count % size != 0) {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.force_start_needs_pair"));
                 } else {
-                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.force_start_not_enough", q.getMinPlayers()));
+                    twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "teams.force_start_not_enough", q.getEffectiveMinPlayers()));
                 }
             } else {
                 twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.force_start_not_enough"));
@@ -503,6 +503,60 @@ public class GameManager {
     protected void startGameByCountdown(String queueKey) {
         startGame(queueKey);
         queue.remove(queueKey);
+    }
+
+    /**
+     * Creates the match for a queue that is already gathering players, so its
+     * preparation room can run while matchmaking continues.
+     *
+     * <p>The returned match starts in its preparation phase; the queue keeps
+     * accepting players and adds them with {@code Game#joinPreparation}.</p>
+     *
+     * @return the live match, or null when no arena slot is available
+     */
+    public Game openPreparationRoom(GameQueue queue) {
+        if (queue == null) return gamesForQueue(queue);
+        Game existing = gamesForQueue(queue);
+        if (existing != null) return existing;
+        // The room is created from the FIRST player only; every other member is
+        // added afterwards through Game#joinPreparation so a player is never
+        // entered into the preparation phase twice.
+        java.util.List<TWPlayer> founder = new java.util.ArrayList<>(1);
+        for (TWPlayer candidate : queue.getPlayers()) {
+            if (candidate != null && candidate.getPlayer() != null
+                    && candidate.getPlayer().isOnline() && candidate.isIdle()) {
+                founder.add(candidate);
+                break;
+            }
+        }
+        if (founder.isEmpty()) return null;
+        ArenaSlot slot = queue.getMatchmakingSlot();
+        if (slot == null || slotAllocator.isOccupied(slot)) {
+            slot = slotAllocator.allocate(queue.getArenaName());
+        }
+        if (slot == null) return null;
+        try {
+            Game game = new Game(founder, queue.getArenaName(), slot,
+                    queue.getModeDefinition(), this);
+            slotAllocator.assign(slot, game.getMatchId());
+            gamesById.put(game.getMatchId(), game);
+            if (!game.isPreparing()) gameStarted(game);
+            if (signManager != null) signManager.updateSigns();
+            return game;
+        } catch (RuntimeException ex) {
+            plugin.getLogger().severe("Could not open preparation room in '"
+                    + queue.getArenaName() + "': " + ex);
+            return null;
+        }
+    }
+
+    /** Running match whose preparation room belongs to this queue, or null. */
+    private Game gamesForQueue(GameQueue queue) {
+        for (Game game : gamesById.values()) {
+            if (game.isPreparing() && game.getQueueKey() != null
+                    && game.getQueueKey().equals(queue.getQueueKey())) return game;
+        }
+        return null;
     }
 
     public boolean isPlayerInQueue(TWPlayer twPlayer) {

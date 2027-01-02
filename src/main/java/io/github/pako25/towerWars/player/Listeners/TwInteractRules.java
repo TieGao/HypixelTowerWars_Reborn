@@ -88,6 +88,7 @@ public final class TwInteractRules {
         LEAVE_QUEUE,
         OPEN_STATS,
         OPEN_SKILL_MENU,
+        OPEN_PREP_MENU,
         NONE
     }
 
@@ -96,6 +97,7 @@ public final class TwInteractRules {
         if (ItemIdentity.LOBBY_LEAVE.equals(itemIdentityId)) return LobbyAction.LEAVE_QUEUE;
         if (ItemIdentity.LOBBY_STATS.equals(itemIdentityId)) return LobbyAction.OPEN_STATS;
         if (ItemIdentity.PREPARATION_SKILL.equals(itemIdentityId)) return LobbyAction.OPEN_SKILL_MENU;
+        if (ItemIdentity.PREPARATION_MENU.equals(itemIdentityId)) return LobbyAction.OPEN_PREP_MENU;
         return LobbyAction.NONE;
     }
 

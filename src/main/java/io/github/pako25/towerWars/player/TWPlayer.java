@@ -54,7 +54,7 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 
-public class TWPlayer implements SessionParticipant {
+public class TWPlayer implements SessionParticipant, io.github.pako25.towerWars.arena.MobSummoner {
     /** Bound once by the composition root; keeps static bridges instance-owned. */
     private static volatile PlayerSessionService<TWPlayer, Object> sharedSessions;
 
@@ -180,6 +180,45 @@ public class TWPlayer implements SessionParticipant {
     @Override
     public UUID id() {
         return player == null ? null : player.getUniqueId();
+    }
+
+    // ------------------------------------------------------------------
+    // MobSummoner (a real player is the normal monster owner)
+    // ------------------------------------------------------------------
+
+    @Override
+    public UUID summonerId() {
+        return id();
+    }
+
+    @Override
+    public String summonerName() {
+        return player == null ? "?" : player.getName();
+    }
+
+    @Override
+    public net.kyori.adventure.text.format.NamedTextColor summonerColor() {
+        return track == null ? null : track.getColor();
+    }
+
+    @Override
+    public Track summonerTrack() {
+        return track;
+    }
+
+    @Override
+    public int summonerIncome() {
+        return getIncome();
+    }
+
+    @Override
+    public io.github.pako25.towerWars.arena.MobData.MobStates summonerMobStates() {
+        return track == null ? null : track.getMobStates();
+    }
+
+    @Override
+    public TWPlayer asPlayer() {
+        return this;
     }
 
     /** Current session state; all writes go through {@link #transitionTo}. */
@@ -563,7 +602,7 @@ public class TWPlayer implements SessionParticipant {
         boolean wasTeam = track != null && track.isTeam();
         boolean ranked = game == null || game.isRankedMatch();
         detachFromSession(SessionState.IDLE, SessionScope.EMPTY);
-        finishGame(lost, wasTeam, ranked, showTitle);
+        finishGame(lost, wasTeam, ranked, showTitle, Component.empty());
         releaseLease();
         if (!player.isOnline()) {
             // Offline participation settled (grace expired, lane died while
@@ -605,7 +644,9 @@ public class TWPlayer implements SessionParticipant {
         player.setSaturation(20F);
         advancePlayerLease(io.github.arcadecore.api.LeaseState.SPECTATING);
         player.sendMessage(Lang.c(player, "spectator.entered"));
-        finishGame(true, wasTeam, ranked, true);
+        // The eliminated player keeps watching: pair the loss title with the
+        // wait hint so they know the match continues without them.
+        finishGame(true, wasTeam, ranked, true, Lang.c(player, "game.lost_subtitle"));
     }
 
     /**
@@ -921,7 +962,8 @@ public class TWPlayer implements SessionParticipant {
      * Records the result and shows the winner/loser title and sound. Shared
      * by normal lobby return and by elimination into spectator mode.
      */
-    private void finishGame(boolean lost, boolean wasTeam, boolean ranked, boolean showTitle) {
+    private void finishGame(boolean lost, boolean wasTeam, boolean ranked, boolean showTitle,
+                            Component lostSubtitle) {
         // Unranked endings (server shutdown, admin abort, failed start,
         // internal error) must never affect win/loss statistics or show a
         // misleading result title.
@@ -929,11 +971,13 @@ public class TWPlayer implements SessionParticipant {
             if (lost) {
                 if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_lost();
                 if (showTitle && player.isOnline())
-                    player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.lost" : "game.lost"), Component.text(""), Title.DEFAULT_TIMES));
+                    player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.lost" : "game.lost"),
+                            lostSubtitle, Title.DEFAULT_TIMES));
             } else {
                 if (PlayerStats.trackingEnabled) PlayerStats.getStats(player.getUniqueId()).increaseGames_won();
                 if (showTitle && player.isOnline())
-                    player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.won" : "game.won"), Component.text(""), Title.DEFAULT_TIMES));
+                    player.showTitle(Title.title(Lang.c(player, wasTeam ? "teams.won" : "game.won"),
+                            Lang.c(player, "game.won_subtitle"), Title.DEFAULT_TIMES));
             }
             if (showTitle && player.isOnline())
                 GameSounds.play(player, lost ? SoundCue.DEFEAT : SoundCue.VICTORY);

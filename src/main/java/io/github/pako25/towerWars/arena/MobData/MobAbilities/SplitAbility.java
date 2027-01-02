@@ -30,9 +30,9 @@ public class SplitAbility implements DeathAbility {
             // death ability and leak the exception into the tower attack loop.
             int nextWaypointIndex = twMob.getMobNavigation().getNearestWaypointIndex();
             if (nextWaypointIndex < 0) nextWaypointIndex = 0;
-            track.summonMob(MobType.MINI_ZOMBIE, getNewTrimmedPath(nextWaypointIndex), twMob.getSummonerTWPlayer());
-            track.summonMob(MobType.MINI_ZOMBIE, getNewTrimmedPath(nextWaypointIndex), twMob.getSummonerTWPlayer());
-            track.summonMob(MobType.MINI_ZOMBIE, getNewTrimmedPath(nextWaypointIndex), twMob.getSummonerTWPlayer());
+            track.summonMob(MobType.MINI_ZOMBIE, getNewTrimmedPath(nextWaypointIndex), twMob.getSummoner());
+            track.summonMob(MobType.MINI_ZOMBIE, getNewTrimmedPath(nextWaypointIndex), twMob.getSummoner());
+            track.summonMob(MobType.MINI_ZOMBIE, getNewTrimmedPath(nextWaypointIndex), twMob.getSummoner());
         }
         return false;
     }

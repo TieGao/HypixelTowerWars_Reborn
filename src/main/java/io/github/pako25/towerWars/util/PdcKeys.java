@@ -73,6 +73,11 @@ public final class PdcKeys {
     public static final String ACTION_PAGE_PREV = "page_prev";
     public static final String ACTION_PAGE_NEXT = "page_next";
     public static final String ACTION_STATS_DISPLAY = "stats_display";
+    public static final String ACTION_PREP_LANE = "prep_lane";
+    public static final String ACTION_PREP_SKILL = "prep_skill";
+    public static final String ACTION_PREP_COMPANION = "prep_companion";
+    public static final String ACTION_PREP_LEAVE = "prep_leave";
+    public static final String ACTION_PREP_CONFIRM = "prep_confirm";
 
     // ------------------------------------------------------------------
     // Menu ids
@@ -84,6 +89,7 @@ public final class PdcKeys {
     public static final String MENU_STATS = "stats";
     public static final String MENU_EDITOR_OPTIONS = "editor_options";
     public static final String MENU_SKILL = "skill";
+    public static final String MENU_PREP_ROOM = "prep_room";
 
     private static final Set<String> KNOWN_ACTIONS = Set.of(
             ACTION_PLACE_TOWER, ACTION_SUMMON_MOB, ACTION_UPGRADE, ACTION_SELL,
@@ -92,7 +98,8 @@ public final class PdcKeys {
             ACTION_EDITOR_TRACK_BOUNDS, ACTION_EDITOR_TRACK_PATHS,
             ACTION_EDITOR_SET_ENABLED, ACTION_EDITOR_LOBBY_SPAWN,
             ACTION_EDITOR_TOWER_BLOCK, ACTION_PAGE_PREV, ACTION_PAGE_NEXT,
-            ACTION_STATS_DISPLAY);
+            ACTION_STATS_DISPLAY, ACTION_PREP_LANE, ACTION_PREP_SKILL,
+            ACTION_PREP_COMPANION, ACTION_PREP_LEAVE, ACTION_PREP_CONFIRM);
 
     private PdcKeys() {
     }

@@ -85,6 +85,8 @@ public final class SettingGuards {
 
         atLeast("summon.auto_summon_interval_seconds", 1);
 
+        atLeast("companion.count", 0, 5);
+
         atLeast("teams.team_size", 2);
         atLeast("teams.min_players", 2);
         atLeast("teams.starting_gold", 0);

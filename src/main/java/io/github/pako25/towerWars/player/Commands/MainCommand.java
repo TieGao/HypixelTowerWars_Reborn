@@ -14,6 +14,7 @@ import io.github.pako25.towerWars.config.CustomConfig;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.util.ItemIdentity;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -126,7 +127,9 @@ public class MainCommand implements TabExecutor {
             case "leave" -> leaveGameHandler.onCommand(twPlayer, subArgs);
             case "arena" -> arenaCommandHandler.onCommand(twPlayer, subArgs);
             case "skill" -> skillCommandHandler.run(twPlayer, subArgs);
+            case "companion" -> CompanionCommand.run(twPlayer, subArgs);
             case "party" -> forwardPartyCommand(player, subArgs);
+            case "forcejoin" -> handleForceJoin(player, subArgs);
             case "forcestart" -> {
                 if (twPlayer.isInEditor()) {
                     player.sendMessage(Lang.c(player, "command.in_editor"));
@@ -216,9 +219,75 @@ public class MainCommand implements TabExecutor {
                     default -> mapEventCommandHandler.tabComplete(sender, subArgs);
                 };
             }
+            case "companion" -> List.of("list");
+            case "forcejoin" -> forceJoinTabComplete(sender, subArgs);
             case "party" -> partyTabComplete(subArgs);
             default -> List.of();
         };
+    }
+
+    /**
+     * ZombiesAA-style forcejoin: joins the sender (or the named player) into
+     * the live preparation room or a running match. Targeting another player
+     * requires {@code towerwars.forcejoin}; using it on yourself is free.
+     */
+    private void handleForceJoin(Player sender, String[] subArgs) {
+        if (subArgs.length > 1) {
+            sender.sendMessage(Lang.c(sender, "command.forcejoin.usage"));
+            return;
+        }
+        Player target;
+        if (subArgs.length == 1) {
+            target = Bukkit.getPlayerExact(subArgs[0]);
+            if (target == null || !target.isOnline()) {
+                sender.sendMessage(Lang.c(sender, "command.forcejoin.not_online", subArgs[0]));
+                return;
+            }
+            if (!target.getUniqueId().equals(sender.getUniqueId())
+                    && !sender.hasPermission(CommandPermissions.FORCE_JOIN)) {
+                sender.sendMessage(Lang.c(sender, "command.forcejoin.only_self"));
+                return;
+            }
+        } else {
+            target = sender;
+        }
+        TWPlayer targetTw = TWPlayer.getOrCreate(target);
+        if (targetTw == null) {
+            sender.sendMessage(Lang.c(sender, "common.error"));
+            return;
+        }
+        MatchService.ForceJoinOutcome outcome = matchService.forceJoin(targetTw);
+        switch (outcome) {
+            case SUCCESS -> {
+                if (target != sender) {
+                    sender.sendMessage(Lang.c(sender, "command.forcejoin.success_sender",
+                            target.displayName()));
+                }
+            }
+            case TARGET_NOT_IDLE -> sender.sendMessage(Lang.c(sender,
+                    "command.forcejoin.target_busy", target.getName()));
+            case NO_ACTIVE_SESSION -> sender.sendMessage(Lang.c(sender,
+                    "command.forcejoin.no_session"));
+            case PREP_ROOM_FULL -> sender.sendMessage(Lang.c(sender,
+                    "command.forcejoin.prep_full"));
+            case MATCH_FULL -> sender.sendMessage(Lang.c(sender,
+                    "command.forcejoin.match_full"));
+            case LEASE_DENIED -> sender.sendMessage(Lang.c(sender,
+                    "command.forcejoin.lease_denied"));
+            default -> sender.sendMessage(Lang.c(sender, "command.forcejoin.failed"));
+        }
+    }
+
+    /** Suggests online player names for /towerwars forcejoin (admin perm only). */
+    private List<String> forceJoinTabComplete(CommandSender sender, String[] subArgs) {
+        if (subArgs.length != 1 || !sender.hasPermission(CommandPermissions.FORCE_JOIN)) {
+            return List.of();
+        }
+        String prefix = subArgs[0].toLowerCase(Locale.ROOT);
+        return Bukkit.getOnlinePlayers().stream()
+                .map(Player::getName)
+                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .toList();
     }
 
     /**

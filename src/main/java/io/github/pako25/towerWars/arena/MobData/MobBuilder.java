@@ -4,6 +4,7 @@ import com.destroystokyo.paper.entity.ai.MobGoals;
 import io.github.pako25.towerWars.arena.AntiFire;
 import io.github.pako25.towerWars.arena.MobData.MobAbilities.*;
 import io.github.pako25.towerWars.arena.MobType;
+import io.github.pako25.towerWars.arena.MobSummoner;
 import io.github.pako25.towerWars.arena.TWMob;
 import io.github.pako25.towerWars.arena.Track;
 import io.github.pako25.towerWars.config.CustomConfig;
@@ -68,7 +69,7 @@ public class MobBuilder {
         return effects == null ? def : effects.getBoolean(key, def);
     }
 
-    public static TWMob buildMob(Track track, ArrayList<Vector> path, MobType mobType, TWPlayer summoner) {
+    public static TWMob buildMob(Track track, ArrayList<Vector> path, MobType mobType, MobSummoner summoner) {
         EntityType entityType = track.getMobStates().getMobState(mobType).getEntityType();
         Mob creature = (Mob) track.getTrackSpawn().getWorld().spawnEntity(track.getTrackSpawn().clone().add(path.getFirst()), entityType);
         applyAttributes(mobType, creature);

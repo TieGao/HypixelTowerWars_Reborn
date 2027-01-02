@@ -18,6 +18,9 @@ permissions:
   towerwars.forcestart:
     description: Allows someone to force start a lobby before the countdown has finished (/towerwars forcestart)
     default: op
+  towerwars.forcejoin:
+    description: Allows targeting another player with /towerwars forcejoin (using it on yourself is always allowed)
+    default: op
   towerwars.list:
     description: Allows someone to see all arenas using /towerwars arena list
     default: true

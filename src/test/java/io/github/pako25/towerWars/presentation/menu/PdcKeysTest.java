@@ -88,7 +88,7 @@ class PdcKeysTest {
         assertTrue(PdcKeys.isKnownAction(PdcKeys.ACTION_PAGE_NEXT));
         assertFalse(PdcKeys.isKnownAction("MobType"));
         assertFalse(PdcKeys.isKnownAction(null));
-        assertEquals(19, PdcKeys.knownActions().size());
+        assertEquals(24, PdcKeys.knownActions().size());
         for (String action : PdcKeys.knownActions()) {
             assertEquals(action, PdcKeys.normalize(action), action);
         }

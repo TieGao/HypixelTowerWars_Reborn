@@ -26,18 +26,42 @@ public class MobStates {
         io.github.pako25.towerWars.domain.mob.MobCatalog.fromFlatConfig(cfg.getValues(true));
 
         for (String key : cfg.getKeys(false)) {
-            Material material = Material.valueOf(cfg.getString(key + ".shop_material"));
-            String name = cfg.getString(key + ".name");
-            int cost = cfg.getInt(key + ".cost");
-            int health = cfg.getInt(key + ".health");
-            double speed = cfg.getDouble(key + ".speed");
-            int income = cfg.getInt(key + ".income");
-            String entityTypeString = cfg.getString(key + ".entity_type");
-            String category = cfg.getString(key + ".category");
-            boolean unsummonable = cfg.getBoolean(key + ".unsummonable");
-            MobType mobType = MobType.valueOf(key);
+            // A malformed or half-rewritten mobConfig must never abort an entire
+            // match: skip the single broken entry, warn once, keep the rest.
+            try {
+                String materialName = cfg.getString(key + ".shop_material");
+                String entityTypeString = cfg.getString(key + ".entity_type");
+                String category = cfg.getString(key + ".category");
+                if (materialName == null || entityTypeString == null || category == null) {
+                    warnBroken(key, "missing shop_material/entity_type/category");
+                    continue;
+                }
+                MobType mobType = MobType.valueOf(key);
+                Material material = Material.valueOf(materialName);
+                String name = cfg.getString(key + ".name", key);
+                int cost = cfg.getInt(key + ".cost");
+                int health = cfg.getInt(key + ".health");
+                double speed = cfg.getDouble(key + ".speed");
+                int income = cfg.getInt(key + ".income");
+                boolean unsummonable = cfg.getBoolean(key + ".unsummonable");
+                mobStates.put(mobType, new MobState(material, name, cost, health, speed, income,
+                        category.equals("advanced"), mobType, EntityType.valueOf(entityTypeString),
+                        cfg, !unsummonable, this));
+            } catch (RuntimeException ex) {
+                warnBroken(key, ex.toString());
+            }
+        }
+    }
 
-            mobStates.put(mobType, new MobState(material, name, cost, health, speed, income, category.equals("advanced"), mobType, EntityType.valueOf(entityTypeString), cfg, !unsummonable, this));
+    private static void warnBroken(String key, String reason) {
+        java.util.logging.Logger logger = null;
+        try {
+            logger = CustomConfig.getPlugin().getLogger();
+        } catch (RuntimeException ignored) {
+            // Plugin not available during unit tests.
+        }
+        if (logger != null) {
+            logger.warning("mobConfig entry '" + key + "' skipped: " + reason);
         }
     }
 

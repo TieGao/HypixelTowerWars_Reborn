@@ -18,7 +18,7 @@ teams.force_start_not_enough: "&cNot enough players for a team game (need at lea
 # {0} = teammate display name.
 teams.mate_left: "&cYour teammate {0}&c left the game! You continue alone."
 teams.you_left_team: "&eYou left your team. Your teammate continues the game."
-teams.won: "&6Your team won!"
+teams.won: "&aYour team won!"
 teams.lost: "&cYour team lost"
 teams.team_eliminated: "&cYour team has been eliminated!"
 teams.started: "&aTeam mode: gold, income, towers and lane lives are shared with your teammate. Monster stock is personal."

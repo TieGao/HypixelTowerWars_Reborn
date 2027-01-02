@@ -296,7 +296,7 @@ class ConfigArchiveTest {
     void bundledSettingsSchemaUsesGuardsAndExcludesVersionKey() {
         ConfigSchema schema = ConfigSchemas.settings();
         assertFalse(schema.paths().isEmpty());
-        assertEquals(52, schema.paths().size());
+        assertEquals(56, schema.paths().size());
         assertFalse(schema.paths().contains(ConfigVersion.KEY));
         assertNotNull(schema.field("game.lives"));
         assertEquals(EffectPolicy.NEXT_GAME, schema.effectPolicy("game.lives"));

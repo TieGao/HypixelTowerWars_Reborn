@@ -18,7 +18,7 @@ teams.force_start_not_enough: "&c人数不足，无法开始队伍对局（至�
 # {0} = 队友显示名。
 teams.mate_left: "&c你的队友 {0}&c 离开了游戏！你将继续独自作战。"
 teams.you_left_team: "&e你离开了队伍，队友将继续游戏。"
-teams.won: "&6你们队伍获胜了！"
+teams.won: "&a你们队伍获胜了！"
 teams.lost: "&c你们队伍失败了"
 teams.team_eliminated: "&c你们队伍已被淘汰！"
 teams.started: "&a队伍模式：金币、收入、塔与车道生命与队友共享；怪物库存各自独立。"

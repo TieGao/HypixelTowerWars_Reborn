@@ -16,6 +16,8 @@ import io.github.pako25.towerWars.api.event.TowerWarsTowerUpgradeEvent;
 import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.content.tower.TowerBehavior;
 import io.github.pako25.towerWars.content.tower.TowerFactory;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import io.github.pako25.towerWars.domain.tower.OverChargeRules;
 import io.github.pako25.towerWars.domain.tower.TowerDefinition;
 import io.github.pako25.towerWars.domain.tower.TowerStatsRules;
@@ -551,7 +553,10 @@ public abstract class Tower {
             double spawnY = location.y() + 3;
             double spawnZ = location.z() + Math.sin(angle) * range;
 
-            track.getTwPlayer().getPlayer().spawnParticle(Particle.HAPPY_VILLAGER, spawnX, spawnY, spawnZ, 3, 0.0, 0.0, 0.0, 0.0);
+            Player viewer = track.getFirstOnlinePlayer();
+            if (viewer != null) {
+                viewer.spawnParticle(Particle.HAPPY_VILLAGER, spawnX, spawnY, spawnZ, 3, 0.0, 0.0, 0.0, 0.0);
+            }
         }
     }
 
@@ -601,7 +606,10 @@ public abstract class Tower {
             cost = Integer.MAX_VALUE;
         }
 
-        if (cost != Integer.MAX_VALUE && cost <= track.getTwPlayer().getCoin()) {
+        // The lane's shared pool is authoritative: companion lanes have no
+        // TWPlayer, and in team mode the pool is shared anyway.
+        int laneGold = track.getTeamState() == null ? 0 : track.getTeamState().getCoin();
+        if (cost != Integer.MAX_VALUE && cost <= laneGold) {
             if (!isUpgradableTextShown) {
                 isUpgradableTextShown = true;
                 upgradableText.setCustomNameVisible(true);
@@ -623,7 +631,12 @@ public abstract class Tower {
                 upgradableText, track.getPlugin(), new io.github.pako25.towerWars.domain.ownership.EntityOwnership(
                         track.getGame() != null ? track.getGame().getMatchId().toString()
                                 : "track:" + track.getUUID(), "tower_indicator"));
-        upgradableText.customName(Lang.c(track.getTwPlayer().getPlayer(), "misc.tower.upgrade_available"));
+        Player viewer = track.getFirstOnlinePlayer();
+        // A companion lane has no player to translate for; the indicator is
+        // never shown there, but the custom name must still be non-null.
+        upgradableText.customName(viewer == null
+                ? Component.text("Upgrade available", NamedTextColor.GRAY)
+                : Lang.c(viewer, "misc.tower.upgrade_available"));
     }
 
     public TowerType getTowerType() {
@@ -817,7 +830,7 @@ public abstract class Tower {
                 ", location=" + location +
                 ", entities=" + entities.toString() +
                 ", villagerProtectors=" + villagerProtectors +
-                ", twPlayerName=" + track.getTwPlayer().getPlayer().getName() +
+                ", laneOwner=" + (track.getTwPlayer() == null ? "companion" : track.getTwPlayer().getPlayer().getName()) +
                 ", prestige=" + prestige +
                 ", cooldown=" + cooldown +
                 ", immuneToDebuffs=" + immuneToDebuffs +

@@ -207,3 +207,64 @@ slots:
 - Tower place material defines the type of block on which towers can be placed.
 - Lobby location, if set, teleports players to a "lobby" when they join a queue.
 - When enabling the arena some checks are performed to determine configuration validity, but they shouldn't be relied on!
+
+---
+
+## 🤖 Companion Lanes (headless AI opponents)
+
+### How to use them (the short version)
+
+1. Click **TowerWars** in the lobby map menu and pick a map + `solo`.
+2. A **54-slot preparation room** opens immediately. It is the only place you
+   configure the match.
+3. In that room:
+   - click a **coloured wool** to pick your lane,
+   - click a **book** to pick your skill,
+   - click **green / red concrete** to add or remove companion lanes,
+   - click **emerald block** (`Start now`) to skip the countdown, or
+   - click **barrier** (`Leave`) to cancel.
+4. The 30-second countdown ends and the match starts with your picks.
+
+After the match starts, the normal TowerWars items apply: right-click the
+**armor stand** item to place towers and the **nether star** item to send
+monsters. Companions use their own lane economy for the same two actions;
+**you never control them directly**.
+
+Check live companion state any time with `/towerwars companion list`.
+
+### What a companion does
+
+- It is a **player-less lane**: no body, no movement, no combat.
+- It **builds towers** on its own lane with its own gold (spaced out, never
+  stacked in one corner).
+- It **sends monsters** to every other lane, preferring the best income per
+  gold, and stops spending below a gold reserve so it can keep building.
+- It **upgrades** what it already owns once its tower target is reached.
+
+### Configuration
+
+```yaml
+companion:
+  enabled: true      # turn the feature on/off
+  count: 5           # default lanes offered in the room (0-5)
+  difficulty: normal # easy | normal | hard
+  names: ["Ally_Ash", "Ally_Birch", "Ally_Cedar", "Ally_Dune", "Ally_Elm"]
+```
+
+`count` is only the **initial** value seeded into the preparation room; the
+real per-match value is whatever the players leave it at in the GUI.
+
+| Preset | Tower target | Tower cap | Gold reserve | Decision interval |
+|---|---|---|---|---|
+| `easy` | 4 | 6 | 40 | 6 s |
+| `normal` | 8 | 10 | 20 | 2 s |
+| `hard` | 12 | 14 | 10 | 1 s |
+
+### Matchmaking and preparation are one phase
+
+`queue.countdown_seconds` is short (2 s) and the preparation room runs the
+real `game.preparation_seconds` (30 s) countdown. Players therefore wait once,
+not twice. A **single player can start a solo match** as long as companions are
+enabled and `count > 0`; the companion lanes fill the remaining lanes.
+
+Team matches never get companions.

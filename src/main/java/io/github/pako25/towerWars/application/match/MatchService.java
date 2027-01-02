@@ -13,11 +13,19 @@ import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.match.JoinOutcome;
 import io.github.pako25.towerWars.domain.match.JoinResult;
 import io.github.pako25.towerWars.domain.match.JoinSource;
+import io.github.pako25.towerWars.domain.session.SessionScope;
+import io.github.pako25.towerWars.domain.session.SessionState;
+import io.github.pako25.towerWars.arena.Track;
+import io.github.pako25.towerWars.companion.CompanionLane;
+import io.github.pako25.towerWars.game.Game;
 import io.github.pako25.towerWars.game.GameManager;
 import io.github.pako25.towerWars.game.GameQueue;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
+import io.github.pako25.towerWars.lang.Lang;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -196,6 +204,132 @@ public final class MatchService {
         if (player == null || !MatchPermissions.canForceStart(permissions)) return false;
         gameManager.forceStart(player);
         return true;
+    }
+
+    /** Result of a {@link #forceJoin(TWPlayer)} attempt. */
+    public enum ForceJoinOutcome {
+        SUCCESS, TARGET_NOT_IDLE, NO_ACTIVE_SESSION, PREP_ROOM_FULL, MATCH_FULL, LEASE_DENIED, CANCELLED
+    }
+
+    /**
+     * Force-joins one idle player into a live TowerWars session, mirroring
+     * ZombiesAA's {@code /forcejoin}: a live preparation room first, otherwise
+     * a running match. Unlike ZombiesAA, a running match never grows past its
+     * lanes: when every lane is full, a companion lane is displaced so the
+     * human takes the slot instead of the match keeping every AI.
+     */
+    public ForceJoinOutcome forceJoin(TWPlayer target) {
+        if (target == null || target.getPlayer() == null || !target.getPlayer().isOnline()) {
+            return ForceJoinOutcome.TARGET_NOT_IDLE;
+        }
+        if (!target.isIdle()) return ForceJoinOutcome.TARGET_NOT_IDLE;
+        Game prepGame = firstPrepGame();
+        if (prepGame != null) return joinPrepRoom(prepGame, target);
+        Game running = firstRunningGame();
+        if (running != null) return joinRunningMatch(running, target);
+        return ForceJoinOutcome.NO_ACTIVE_SESSION;
+    }
+
+    private Game firstPrepGame() {
+        for (Game game : gameManager.getGames()) {
+            if (game.acceptsForceJoin() && game.isPreparing()) return game;
+        }
+        return null;
+    }
+
+    private Game firstRunningGame() {
+        for (Game game : gameManager.getGames()) {
+            if (game.acceptsForceJoin() && game.hasStarted() && !game.isPreparing()) return game;
+        }
+        return null;
+    }
+
+    /** Joins the live merged matchmaking/preparation room of a queued match. */
+    private ForceJoinOutcome joinPrepRoom(Game game, TWPlayer target) {
+        UUID memberId = target.getPlayer().getUniqueId();
+        UUID ticketId = UUID.randomUUID();
+        LeaseAcquireResult acquired = arcade.tryAcquireQueued(arcade.partyOf(memberId), ticketId);
+        if (!acquired.success()) return ForceJoinOutcome.LEASE_DENIED;
+        target.setLeaseTicket(ticketId);
+        target.transitionTo(SessionState.QUEUED, SessionScope.forQueue(game.getArenaName()));
+        if (!game.joinPreparation(target)) {
+            compensate(target, ticketId);
+            return ForceJoinOutcome.PREP_ROOM_FULL;
+        }
+        return ForceJoinOutcome.SUCCESS;
+    }
+
+    /**
+     * Joins a running match: first lane with a free member slot, otherwise a
+     * companion lane whose AI is displaced (TowerWars rule: never bypass by
+     * keeping the AI).
+     */
+    private ForceJoinOutcome joinRunningMatch(Game game, TWPlayer target) {
+        Track lane = findJoinableLane(game);
+        if (lane == null) return ForceJoinOutcome.MATCH_FULL;
+        UUID memberId = target.getPlayer().getUniqueId();
+        UUID ticketId = UUID.randomUUID();
+        LeaseAcquireResult acquired = arcade.tryAcquireQueued(arcade.partyOf(memberId), ticketId);
+        if (!acquired.success()) return ForceJoinOutcome.LEASE_DENIED;
+        target.setLeaseTicket(ticketId);
+        target.transitionTo(SessionState.QUEUED, SessionScope.forQueue(game.getArenaName()));
+        CompanionLane displaced = lane.getMembers().isEmpty()
+                ? game.getCompanions().displace(lane.getTrackIndex())
+                : null;
+        lane.addMember(target);
+        try {
+            target.gameStart(lane, game);
+        } catch (RuntimeException ex) {
+            lane.removeMember(target);
+            game.getCompanions().restore(lane.getTrackIndex(), displaced);
+            compensate(target, ticketId);
+            return ForceJoinOutcome.CANCELLED;
+        }
+        broadcastForceJoin(game, target, displaced);
+        return ForceJoinOutcome.SUCCESS;
+    }
+
+    /** First alive lane with a free member slot; empty (companion) lanes last. */
+    private Track findJoinableLane(Game game) {
+        Track spare = null;
+        Track companionLane = null;
+        for (Track track : game.getTrackList()) {
+            if (track == null || !track.isAlive()) continue;
+            if (track.getMembers().size() >= game.getTeamSize()) continue;
+            if (!track.getMembers().isEmpty()) {
+                if (spare == null) spare = track;
+            } else if (companionLane == null) {
+                companionLane = track;
+            }
+        }
+        return spare != null ? spare : companionLane;
+    }
+
+    /** Releases the lease and restores the idle session after a failed join. */
+    private void compensate(TWPlayer target, UUID ticketId) {
+        UUID memberId = target.getPlayer() == null ? null : target.getPlayer().getUniqueId();
+        if (memberId != null) arcade.releasePlayer(memberId, ticketId);
+        target.clearLeaseTicket(ticketId);
+        if (target.state() == SessionState.QUEUED) {
+            target.transitionTo(SessionState.IDLE, SessionScope.EMPTY);
+        }
+    }
+
+    private void broadcastForceJoin(Game game, TWPlayer target, CompanionLane displaced) {
+        for (Track track : game.getTrackList()) {
+            for (TWPlayer member : track.getMembers()) {
+                if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
+                Player player = member.getPlayer();
+                if (player.getUniqueId().equals(target.id())) continue;
+                player.sendMessage(Lang.c(player, "game.forcejoin.joined",
+                        target.getPlayer().displayName()));
+                if (displaced != null) {
+                    player.sendMessage(Lang.c(player, "game.forcejoin.companion_replaced",
+                            Component.text(displaced.getName()),
+                            target.getPlayer().displayName()));
+                }
+            }
+        }
     }
 
     public GameManager gameManager() {

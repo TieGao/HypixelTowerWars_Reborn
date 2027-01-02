@@ -148,7 +148,9 @@ public final class PortalSkillHandler {
             // Latest source (NamuWiki): Cosmic Anomaly kills monsters except
             // bosses. Ghast and Death Rider simply walk over the portal.
             if (bossImmune && (mobType == MobType.GHAST || mobType == MobType.DEATH_RIDER)) continue;
-            TWPlayer originalSummoner = mob.getSummonerTWPlayer();
+            // The monster can belong to a headless companion lane, so keep the
+            // generic summoner; fall back to the caster only when it is unknown.
+            io.github.pako25.towerWars.arena.MobSummoner originalSummoner = mob.getSummoner();
             if (originalSummoner == null) {
                 originalSummoner = TWPlayer.getTWPlayer(portal.casterId);
             }

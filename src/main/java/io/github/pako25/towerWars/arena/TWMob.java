@@ -13,6 +13,7 @@ import io.github.pako25.towerWars.game.PlayerStats;
 import io.github.pako25.towerWars.lang.Lang;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
+import io.github.pako25.towerWars.team.TeamState;
 import io.github.pako25.towerWars.tower.Tower;
 import io.github.pako25.towerWars.tower.TowerSchemas.AttackType;
 import net.kyori.adventure.text.Component;
@@ -24,6 +25,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
@@ -47,7 +49,7 @@ public class TWMob {
     private final Track track;
     private final Location trackSpawn;
     private ArrayList<Vector> path = new ArrayList<>();
-    private final TWPlayer summonerTWPlayer;
+    private final MobSummoner summoner;
     /**
      * Cached summoner facts. The summoner can leave (or lose) mid-game, after
      * which TWPlayer.getTrack() is null; reading the name/colour from the live
@@ -104,18 +106,19 @@ public class TWMob {
         return effects == null ? def : effects.getInt(key, def);
     }
 
-    public TWMob(Track track, ArrayList<Vector> path, Location trackSpawn, MobType mobType, TWPlayer summonerTWPlayer, Mob creature) {
+    public TWMob(Track track, ArrayList<Vector> path, Location trackSpawn, MobType mobType, MobSummoner summoner, Mob creature) {
         this.track = track;
         this.path = path;
         this.trackSpawn = trackSpawn;
-        this.summonerTWPlayer = summonerTWPlayer;
-        this.summonerName = resolveSummonerName(summonerTWPlayer);
-        this.summonerColor = summonerTWPlayer.getTrack() != null
-                ? summonerTWPlayer.getTrack().getColor() : track.getColor();
-        this.summonerTrackUUID = summonerTWPlayer.getTrack() != null
-                ? summonerTWPlayer.getTrack().getUUID() : null;
-        this.summonerMobStates = summonerTWPlayer.getTrack() != null
-                ? summonerTWPlayer.getTrack().getMobStates() : track.getMobStates();
+        this.summoner = summoner;
+        this.summonerName = resolveSummonerName(summoner);
+        NamedTextColor resolvedColor = summoner.summonerTrack() != null
+                ? summoner.summonerTrack().getColor() : track.getColor();
+        this.summonerColor = resolvedColor == null ? NamedTextColor.WHITE : resolvedColor;
+        this.summonerTrackUUID = summoner.summonerTrack() != null
+                ? summoner.summonerTrack().getUUID() : null;
+        this.summonerMobStates = summoner.summonerMobStates() != null
+                ? summoner.summonerMobStates() : track.getMobStates();
         this.creature = creature;
         this.navigatableMob = creature;
         io.github.pako25.towerWars.domain.ownership.EntityOwnership ownership =
@@ -138,16 +141,17 @@ public class TWMob {
     private void applyAttributes(MobType mobType) {
         //applya atribute od tistega kaj je summonal moba
         MobState mobState = summonerMobStates.getMobState(mobType);
-        this.cost = mobState.getCost(summonerTWPlayer.getIncome());
+        this.cost = mobState.getCost(summoner.summonerIncome());
         this.health = mobState.getHealth();
         maxHealth = this.health;
-        this.income = mobState.getIncome(summonerTWPlayer.getIncome());
+        this.income = mobState.getIncome(summoner.summonerIncome());
         this.speed = mobState.getSpeed();
     }
 
-    private static String resolveSummonerName(TWPlayer p) {
+    private static String resolveSummonerName(MobSummoner p) {
         try {
-            return p.getPlayer() != null ? p.getPlayer().getName() : "?";
+            String name = p == null ? null : p.summonerName();
+            return name == null || name.isEmpty() ? "?" : name;
         } catch (RuntimeException ex) {
             return "?";
         }
@@ -232,7 +236,11 @@ public class TWMob {
     }
 
     public void updateHealthDisplay() {
-        creature.customName(Component.text(summonerName + " ", summonerColor).append(Component.text(health, NamedTextColor.WHITE)).append(Component.text(" ❤", NamedTextColor.RED)));
+        Component namePart = summonerColor == null
+                ? Component.text(summonerName + " ", NamedTextColor.WHITE)
+                : Component.text(summonerName + " ", summonerColor);
+        creature.customName(namePart.append(Component.text(health, NamedTextColor.WHITE))
+                .append(Component.text(" ❤", NamedTextColor.RED)));
         creature.setCustomNameVisible(true);
     }
 
@@ -526,8 +534,12 @@ public class TWMob {
     }
 
     private void giveKillBonuses() {
-        if (PlayerStats.trackingEnabled)
-            PlayerStats.getStats(track.getTwPlayer().getPlayer().getUniqueId()).increaseMob_kills();
+        // Kill credit belongs to the live owner of the lane. A companion lane has
+        // no Player, so the statistic is skipped while gold/income still go to
+        // the lane's economy pool.
+        if (PlayerStats.trackingEnabled && summonerId() != null && summoner.asPlayer() != null) {
+            PlayerStats.getStats(summonerId()).increaseMob_kills();
+        }
 
         NoKillBonusesAbility noKillBonusesAbility = (NoKillBonusesAbility) getAbilityByType(AbilityTypes.NOKILLBONUSES);
         if (noKillBonusesAbility != null) return;
@@ -536,10 +548,13 @@ public class TWMob {
         int killIncome = (int) Math.round(cost * Settings.getDouble("rewards.kill_income_percent"));
         ArmorStand killDisplay = (ArmorStand) creature.getWorld().spawnEntity(creature.getLocation(), EntityType.ARMOR_STAND);
         Component textComponent;
-        if (killIncome > 0) {
-            textComponent = Lang.c(track.getTwPlayer().getPlayer(), "misc.mob.kill_bonus", killGold, killIncome);
+        Player viewer = track.getFirstOnlinePlayer();
+        if (viewer == null) {
+            textComponent = Component.text("+" + killGold, NamedTextColor.GOLD);
+        } else if (killIncome > 0) {
+            textComponent = Lang.c(viewer, "misc.mob.kill_bonus", killGold, killIncome);
         } else {
-            textComponent = Lang.c(track.getTwPlayer().getPlayer(), "misc.mob.kill_bonus_no_income", killGold);
+            textComponent = Lang.c(viewer, "misc.mob.kill_bonus_no_income", killGold);
         }
 
         killDisplay.customName(textComponent);
@@ -547,9 +562,18 @@ public class TWMob {
         killDisplay.setGravity(false);
         killDisplay.setInvisible(true);
         killDisplay.setInvulnerable(true);
-        track.getTwPlayer().increaseCoin(killGold);
-        track.getTwPlayer().increaseIncome(killIncome);
+        // Kill rewards always go to the lane's shared pool, never to one member:
+        // a companion lane has no member at all.
+        TeamState teamState = track.getTeamState();
+        if (teamState != null) {
+            teamState.addCoin(killGold);
+            teamState.addIncome(killIncome);
+        }
         track.getMobKillDisplays().add(killDisplay);
+    }
+
+    private UUID summonerId() {
+        return summoner == null ? null : summoner.summonerId();
     }
 
     private MobAbility getAbilityByType(AbilityTypes abilityType) {
@@ -731,7 +755,17 @@ public class TWMob {
     }
 
     public TWPlayer getSummonerTWPlayer() {
-        return summonerTWPlayer;
+        return summoner == null ? null : summoner.asPlayer();
+    }
+
+    /** Summoner of this monster; a player or a headless companion lane. */
+    public MobSummoner getSummoner() {
+        return summoner;
+    }
+
+    /** Stable identity of the summoner, safe after the summoner left. */
+    public UUID getSummonerId() {
+        return summoner == null ? null : summoner.summonerId();
     }
 
     /** Summoner name captured at build time; safe after the summoner left. */

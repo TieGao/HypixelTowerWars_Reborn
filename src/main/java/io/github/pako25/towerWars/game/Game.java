@@ -15,6 +15,10 @@ import io.github.pako25.towerWars.domain.mode.RoundPolicy;
 import io.github.pako25.towerWars.domain.mode.RoundResetRules;
 import io.github.pako25.towerWars.domain.mode.RoundScoreboard;
 import io.github.pako25.towerWars.application.match.SpectatorService;
+import io.github.pako25.towerWars.companion.CompanionManager;
+import io.github.pako25.towerWars.prep.PrepRoom;
+import io.github.pako25.towerWars.prep.PrepRoomMenu;
+import io.github.pako25.towerWars.prep.PrepSelections;
 import io.github.pako25.towerWars.api.event.TowerWarsGameEndEvent;
 import io.github.pako25.towerWars.api.event.TowerWarsLaneEliminatedEvent;
 import io.github.pako25.towerWars.application.api.ApiSnapshots;
@@ -25,6 +29,7 @@ import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.team.TeamRules;
 import io.github.pako25.towerWars.team.TeamSelectionRules;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -72,6 +77,12 @@ public class Game {
     private Material towerPlaceMaterial;
 
     private BukkitTask gameTicker;
+    /** Pending victory-settlement task (champion stay window); null when idle. */
+    private BukkitTask settlementTask;
+    /** Headless companion lanes of this match (empty when the feature is off). */
+    private final CompanionManager companions = new CompanionManager(this, CustomConfig.getPlugin());
+    /** Merged matchmaking + preparation room (lane/skill/companion picks). */
+    private PrepRoom prepRoom;
 
     private final int incomeTimeout = Math.max(1, Settings.getInt("game.income_period_seconds"));
     private final int maxTime = Math.max(1, Settings.getInt("game.max_game_seconds"));
@@ -161,6 +172,11 @@ public class Game {
 
     public String getArenaName() {
         return arenaName;
+    }
+
+    /** Queue/arena key this match was started from, used to find its live room. */
+    public String getQueueKey() {
+        return io.github.pako25.towerWars.game.GameQueue.queueKey(arenaName, mode);
     }
 
     /** Concrete world slot this match occupies; released on cleanup. */
@@ -287,6 +303,14 @@ public class Game {
             return;
         }
         tickCounter++;
+        // Companions act once per game-second (tickCounter advances 4x/second).
+        if (tickCounter % 4 == 0) {
+            try {
+                companions.tick();
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Companion tick failed in '" + arenaName + "': " + ex);
+            }
+        }
 
         if (tickCounter % 4 == 0) { //vsako sekundo
             gameTimer--;
@@ -437,10 +461,14 @@ public class Game {
 
         preparationTicksLeft = seconds * 4;
         lastPreparationSecond = seconds;
+        // One merged room: matchmaking and preparation are the same phase.
+        this.prepRoom = new PrepRoom(preparationLanes, teamSize, seconds);
+        this.prepRoom.setCompanions(io.github.pako25.towerWars.companion.CompanionSettings.count());
         for (TWPlayer twPlayer : preparingPlayers) {
             twPlayer.enterPreparation(this);
             twPlayer.getPlayer().teleport(waitingSpot);
             givePreparationItems(twPlayer);
+            prepRoom.addPlayer(twPlayer.getPlayer().getUniqueId());
         }
         for (TWPlayer twPlayer : preparingPlayers) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.started", seconds));
@@ -448,24 +476,108 @@ public class Game {
         }
     }
 
+    /**
+     * Adds one more player to a preparation room that is already running.
+     *
+     * <p>This is what makes matchmaking and preparation run in parallel: the
+     * room is created by the first player who queues, and everyone who joins the
+     * queue afterwards lands straight in the same live room until its countdown
+     * ends, instead of waiting for a separate "match found" step.</p>
+     *
+     * @return true when the player is now a preparation participant
+     */
+    public boolean joinPreparation(TWPlayer twPlayer) {
+        if (!preparing || prepRoom == null || twPlayer == null || twPlayer.getPlayer() == null) return false;
+        if (!twPlayer.getPlayer().isOnline()) return false;
+        if (preparingPlayers.contains(twPlayer)) return true;
+        if (preparingPlayers.size() >= preparationLanes * teamSize) return false;
+        preparingPlayers.add(twPlayer);
+        twPlayer.enterPreparation(this);
+        Location waitingSpot = ArenaWaitingSpot.resolve(arenaName, requireArenaWorld(
+                CustomConfig.getFileConfiguration(arenaName)));
+        if (waitingSpot != null) twPlayer.getPlayer().teleport(waitingSpot);
+        givePreparationItems(twPlayer);
+        prepRoom.addPlayer(twPlayer.getPlayer().getUniqueId());
+        twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.room.joined",
+                Math.max(0, prepRoom.secondsLeft())));
+        sendPreparationActionBar(twPlayer);
+        for (TWPlayer other : new ArrayList<>(preparingPlayers)) {
+            if (other == twPlayer || other.getPlayer() == null || !other.getPlayer().isOnline()) continue;
+            other.getPlayer().sendMessage(Lang.c(other.getPlayer(), "prep.room.player_joined",
+                    twPlayer.getPlayer().displayName(), preparingPlayers.size()));
+            refreshPrepRoom(other);
+        }
+        return true;
+    }
+
+    /** Number of real players currently in this match's preparation room. */
+    public int getPreparingPlayerCount() {
+        return preparingPlayers.size();
+    }
+
     /** Hands out the skill book, coloured wool team selectors and the leave clock inside the map. */
     private void givePreparationItems(TWPlayer twPlayer) {
         Player player = twPlayer.getPlayer();
         JavaPlugin plugin = CustomConfig.getPlugin();
         if (player == null || plugin == null) return;
-        GameQueue.givePreparationSkillItem(twPlayer);
-        for (int lane = 0; lane < preparationLanes; lane++) {
-            ItemStack wool = new ItemStack(PreparationWool.woolForLane(lane));
-            ItemMeta meta = wool.getItemMeta();
-            if (meta != null) {
-                meta.displayName(Lang.c(player, "prep.item.team", teamLabel(twPlayer, lane)));
-                meta.lore(List.of(Lang.c(player, "prep.item.team.lore")));
-                wool.setItemMeta(meta);
-            }
-            ItemIdentity.markTeamWool(wool, plugin, lane);
-            player.getInventory().setItem(1 + lane, wool);
-        }
+        player.getInventory().clear();
         GameQueue.giveLeaveItem(twPlayer);
+        givePrepMenuItem(twPlayer);
+    }
+
+    /**
+     * Hands out the right-click opener for the preparation GUI.
+     *
+     * <p>Deliberately an item instead of an auto-opened inventory: like the
+     * ZombiesAA settings item, the player decides when to look at the room, can
+     * close it with ESC and keep moving/watching, and is never locked in.</p>
+     */
+    private void givePrepMenuItem(TWPlayer twPlayer) {
+        Player player = twPlayer.getPlayer();
+        if (player == null) return;
+        ItemStack item = new ItemStack(Material.COMPARATOR, 1);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.displayName(Lang.c(player, "prep.menu.item_name"));
+            meta.lore(Lang.list(player, "prep.menu.item_lore"));
+            item.setItemMeta(meta);
+        }
+        ItemIdentity.mark(item, plugin, ItemIdentity.PREPARATION_MENU);
+        player.getInventory().setItem(0, item);
+    }
+
+    /** Opens the 54-slot preparation container for one participant. */
+    public void openPrepRoom(TWPlayer twPlayer) {
+        if (prepRoom == null || twPlayer == null || twPlayer.getPlayer() == null) return;
+        if (!twPlayer.getPlayer().isOnline()) return;
+        twPlayer.getPlayer().openInventory(new PrepRoomMenu(plugin, twPlayer, prepRoom).getInventory());
+    }
+
+    /**
+     * Re-renders the room only if the player already has it open.
+     *
+     * <p>Never opens it for them: the room is a normal container the player
+     * opens and closes at will with the comparator item / ESC.</p>
+     */
+    public void refreshPrepRoom(TWPlayer twPlayer) {
+        if (prepRoom == null || twPlayer == null || twPlayer.getPlayer() == null) return;
+        Player player = twPlayer.getPlayer();
+        if (!player.isOnline()) return;
+        if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof PrepRoomMenu menu
+                && menu.getOwnerUuid().equals(player.getUniqueId())) {
+            menu.loadInventory();
+        }
+    }
+
+    /** The live preparation room, or null outside the preparation phase. */
+    public PrepRoom getPrepRoom() {
+        return prepRoom;
+    }
+
+    /** Confirm button: shorten the remaining countdown to a short grace. */
+    public void requestEarlyStart() {
+        if (!preparing || prepRoom == null) return;
+        if (preparationTicksLeft > 4) preparationTicksLeft = 4;
     }
 
     private void tickPreparation() {
@@ -476,10 +588,12 @@ public class Game {
         }
         preparationTicksLeft--;
         int secondsLeft = Math.max(0, (preparationTicksLeft + 3) / 4);
+        // Keep the room's own clock in sync so the container header counts down.
+        boolean roomReady = prepRoom != null && prepRoom.tickSecond();
         if (secondsLeft == lastPreparationSecond) return;
         lastPreparationSecond = secondsLeft;
 
-        if (secondsLeft <= 0) {
+        if (secondsLeft <= 0 || roomReady) {
             finishPreparation();
             return;
         }
@@ -487,6 +601,9 @@ public class Game {
         for (TWPlayer twPlayer : new ArrayList<>(preparingPlayers)) {
             if (twPlayer.getPlayer() == null || !twPlayer.getPlayer().isOnline()) continue;
             sendPreparationActionBar(twPlayer);
+            // Refresh only an already-open container, in place: the room is never
+            // forced on the player and a closed room stays closed.
+            refreshPrepRoom(twPlayer);
             if (announce) {
                 twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.countdown", secondsLeft));
             }
@@ -576,6 +693,7 @@ public class Game {
         if (!preparing || twPlayer == null) return;
         preparingPlayers.remove(twPlayer);
         selectedTeams.remove(twPlayer.getPlayer().getUniqueId());
+        if (prepRoom != null) prepRoom.removePlayer(twPlayer.getPlayer().getUniqueId());
         twPlayer.exitPreparation(restoreLocation);
         if (preparingPlayers.isEmpty()) {
             cleanup();
@@ -587,6 +705,7 @@ public class Game {
     private void finishPreparation() {
         if (!preparing) return;
         preparing = false;
+        if (prepRoom != null) prepRoom.close();
         List<TWPlayer> participants = new ArrayList<>();
         for (TWPlayer twPlayer : preparingPlayers) {
             if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) participants.add(twPlayer);
@@ -600,6 +719,14 @@ public class Game {
         }
 
         Map<UUID, Integer> explicitlyChosen = new HashMap<>(selectedTeams);
+        if (prepRoom != null) {
+            for (TWPlayer participant : participants) {
+                PrepSelections selection = prepRoom.selections(participant.getPlayer().getUniqueId());
+                if (selection != null && selection.lane() >= 0) {
+                    explicitlyChosen.put(participant.getPlayer().getUniqueId(), selection.lane());
+                }
+            }
+        }
         List<List<TWPlayer>> teams;
         try {
             teams = TeamSelectionRules.finalizeAssignments(preparationLanes, teamSize, participants,
@@ -618,6 +745,7 @@ public class Game {
                     });
         } catch (RuntimeException ex) {
             plugin.getLogger().severe("Could not assign teams after preparation: " + ex.getMessage());
+            ex.printStackTrace();
             for (TWPlayer twPlayer : participants) {
                 twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
                 twPlayer.exitPreparation(true);
@@ -642,6 +770,7 @@ public class Game {
             initialiseTracks(teams);
         } catch (RuntimeException ex) {
             plugin.getLogger().severe("Could not start match after preparation: " + ex);
+            ex.printStackTrace();
             for (TWPlayer twPlayer : participants) {
                 if (twPlayer.isPreparing()) {
                     twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "game.server_error"));
@@ -678,6 +807,30 @@ public class Game {
                     colors.get(laneIndex), laneIndex);
             trackList.add(track);
         }
+        // Fill remaining free lanes with headless companion lanes so a solo queue
+        // becomes a full multi-lane match. Real lanes always win.
+        int companionsWanted = 0;
+        if (io.github.pako25.towerWars.companion.CompanionSettings.enabled()
+                && io.github.pako25.towerWars.companion.CompanionSettings.supportsMode(mode)) {
+            companionsWanted = prepRoom != null
+                    ? prepRoom.companions()
+                    : io.github.pako25.towerWars.companion.CompanionSettings.count();
+        }
+        for (int laneIndex = 0; laneIndex < trackSpawns.size() && companionsWanted > 0; laneIndex++) {
+            boolean taken = false;
+            for (Track existingTrack : trackList) {
+                if (existingTrack.getTrackIndex() == laneIndex) {
+                    taken = true;
+                    break;
+                }
+            }
+            if (taken) continue;
+            Track track = new Track(trackSpawns.get(laneIndex), plugin, List.of(), this, arenaName,
+                    colors.get(laneIndex), laneIndex);
+            trackList.add(track);
+            companionsWanted--;
+        }
+        companions.attachToEmptyLanes();
         trackList.forEach(Track::gameStart);
         for (Track track : trackList) {
             roundScoreboard.registerLane(track.getUUID());
@@ -689,7 +842,7 @@ public class Game {
         }
     }
 
-    public void sendMonstersFrom(UUID trackUUID, MobType mobType, TWPlayer summoner) {
+    public void sendMonstersFrom(UUID trackUUID, MobType mobType, io.github.pako25.towerWars.arena.MobSummoner summoner) {
         for (Track track : trackList) {
             if (!track.getUUID().equals(trackUUID) && track.isAlive()) {
                 track.summonMob(mobType, summoner);
@@ -796,6 +949,7 @@ public class Game {
 
     /** Tells every member of a surviving lane (in their own locale) that a lane was eliminated. */
     private void notifyLaneLost(Track track, NamedTextColor deadColor) {
+        if (track.getMembers().isEmpty()) return;
         for (TWPlayer member : track.getMembers()) {
             if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
             Player player = member.getPlayer();
@@ -874,6 +1028,7 @@ public class Game {
         if (cleanedUp || matchEnding || cancelled) return;
         matchEnding = true;
         endReason = GameEndReason.LAST_LANE_STANDING;
+        Track champion = null;
         try {
             List<UUID> eligible = new ArrayList<>();
             Map<UUID, Integer> livesByLane = new HashMap<>();
@@ -882,7 +1037,6 @@ public class Game {
                 livesByLane.put(track.getUUID(), track.getLives());
             }
             UUID championId = roundScoreboard.champion(eligible, laneId -> livesByLane.getOrDefault(laneId, 0));
-            Track champion = null;
             if (championId != null) {
                 for (Track track : trackList) {
                     if (track.getUUID().equals(championId)) {
@@ -900,20 +1054,19 @@ public class Game {
                 winnerPlayerIds = List.copyOf(ids);
                 broadcastChampion(champion);
             }
-            for (Track track : new ArrayList<>(trackList)) {
-                try {
-                    track.finishMatch(track == champion);
-                } catch (RuntimeException ex) {
-                    plugin.getLogger().warning("Could not settle lane in '" + arenaName + "': " + ex);
-                }
-            }
         } catch (RuntimeException ex) {
             plugin.getLogger().warning("Could not finish multi-round match in '" + arenaName + "': " + ex);
-        } finally {
-            // Even if a lane settlement hook fails, the arena must be released
-            // and the ticker stopped so it can host the next match.
-            cleanup();
+            champion = null;
         }
+        if (champion != null) {
+            // Victory settlement: show the final titles and keep the champion
+            // inside the arena for the stay window, then settle every lane.
+            beginVictorySettlement(champion);
+            return;
+        }
+        // No champion (everyone died or forfeited): settle every lane as a
+        // loser immediately, exactly like the old immediate teardown.
+        settleVictory();
     }
 
     private int countAliveTracks() {
@@ -979,13 +1132,22 @@ public class Game {
             if (!first) line = line.append(Component.text(", ", NamedTextColor.GRAY));
             first = false;
             int wins = roundScoreboard.winsOf(track.getUUID());
-            line = line.append(Sidebar.colorNameComponent(viewer, track.getColor()))
+            Component laneLabel = track.getMembers().isEmpty()
+                    ? Component.text(companionLabel(track), NamedTextColor.GRAY)
+                    : Sidebar.colorNameComponent(viewer, track.getColor());
+            line = line.append(laneLabel)
                     .append(Component.text(" " + wins, NamedTextColor.YELLOW));
         }
         return line;
     }
 
     /** Announces the overall champion before every lane is settled. */
+    /** Display label of a player-less companion lane. */
+    private String companionLabel(Track track) {
+        io.github.pako25.towerWars.companion.CompanionLane lane = companions.get(track.getTrackIndex());
+        return lane == null ? "Bot" : lane.getName();
+    }
+
     private void broadcastChampion(Track champion) {
         int wins = roundScoreboard.winsOf(champion.getUUID());
         for (Track track : new ArrayList<>(trackList)) {
@@ -1065,26 +1227,124 @@ public class Game {
     private void gameEnd() {
         if (cleanedUp || matchEnding || cancelled) return;
         endReason = GameEndReason.LAST_LANE_STANDING;
+        Track winner = null;
         try {
             if (!trackList.isEmpty()) {
                 Track last = trackList.getFirst();
                 if (last.isAlive()) {
+                    winner = last;
                     winnerLaneId = last.getUUID();
                     List<UUID> ids = new ArrayList<>();
                     for (TWPlayer member : last.getMembers()) {
                         if (member != null && member.id() != null) ids.add(member.id());
                     }
                     winnerPlayerIds = List.copyOf(ids);
-                    last.closeTrack();
                 }
             }
         } catch (RuntimeException ex) {
-            plugin.getLogger().warning("Could not close the last lane in '" + arenaName + "': " + ex);
+            plugin.getLogger().warning("Could not resolve the last lane in '" + arenaName + "': " + ex);
+            winner = null;
         } finally {
-            // Even if a lane or tower cleanup hook fails, the arena must be
-            // released and the ticker stopped so it can host the next game.
+            if (winner == null) {
+                // Even if a lane or tower cleanup hook fails, the arena must
+                // be released and the ticker stopped so it can host the next
+                // game. A resolved winner goes through the settlement window
+                // below instead of tearing down immediately.
+                cleanup();
+            }
+        }
+        if (winner != null) {
+            beginVictorySettlement(winner);
+        }
+    }
+
+    /** Seconds the winning lane stays inside the arena after the final victory. */
+    private static final int VICTORY_SETTLEMENT_SECONDS = 6;
+
+    /**
+     * Opens the victory settlement window: the match result is already fixed
+     * (winner recorded), gameplay is frozen and the final titles play. After
+     * the window the normal per-lane settlement and arena release run via
+     * {@link #settleVictory()}.
+     */
+    private void beginVictorySettlement(Track champion) {
+        matchEnding = true;
+        if (gameTicker != null) {
+            gameTicker.cancel();
+            gameTicker = null;
+        }
+        broadcastVictorySettlement(champion);
+        settlementTask = plugin.getServer().getScheduler().runTaskLater(plugin, this::settleVictory,
+                VICTORY_SETTLEMENT_SECONDS * 20L);
+    }
+
+    /** Green "you won" title for the champion lane; wait hint for still-seated losers. */
+    private void broadcastVictorySettlement(Track champion) {
+        for (Track track : new ArrayList<>(trackList)) {
+            boolean winnerLane = track == champion;
+            for (TWPlayer member : track.getMembers()) {
+                if (member == null || !member.isOnline() || member.getPlayer() == null) continue;
+                Player player = member.getPlayer();
+                if (winnerLane) {
+                    player.showTitle(Title.title(
+                            Lang.c(player, track.isTeam() ? "teams.won" : "game.won"),
+                            Lang.c(player, "game.won_subtitle"),
+                            Title.DEFAULT_TIMES));
+                    GameSounds.play(player, SoundCue.VICTORY);
+                } else if (isMultiRoundMatch()) {
+                    // Round-eliminated lanes are still seated in the arena and
+                    // only learn the match is over now; spectators already saw
+                    // their loss when they were eliminated.
+                    player.showTitle(Title.title(
+                            Lang.c(player, track.isTeam() ? "teams.lost" : "game.lost"),
+                            Lang.c(player, "game.lost_subtitle"),
+                            Title.DEFAULT_TIMES));
+                }
+            }
+        }
+    }
+
+    /**
+     * Settles every lane after the victory window (or immediately when no
+     * champion exists): champion members win, everyone else loses, then the
+     * arena is released via {@link #cleanup()}.
+     */
+    private void settleVictory() {
+        settlementTask = null;
+        if (cleanedUp) return;
+        try {
+            Track champion = null;
+            if (winnerLaneId != null) {
+                for (Track track : trackList) {
+                    if (track.getUUID().equals(winnerLaneId)) {
+                        champion = track;
+                        break;
+                    }
+                }
+            }
+            for (Track track : new ArrayList<>(trackList)) {
+                try {
+                    if (isMultiRoundMatch()) {
+                        track.finishMatch(track == champion);
+                    } else if (track.isAlive()) {
+                        track.closeTrack();
+                    } else {
+                        track.finishMatch(false);
+                    }
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Could not settle lane in '" + arenaName + "': " + ex);
+                }
+            }
+        } finally {
+            // Even if a lane settlement hook fails, the arena must be released
+            // and the ticker stopped so it can host the next match.
             cleanup();
         }
+    }
+
+    /** True while this match can still accept a forcejoin (prep room or running match). */
+    public boolean acceptsForceJoin() {
+        return !cleanedUp && !matchEnding && !cancelled;
     }
 
     private void staleMate() {
@@ -1166,6 +1426,11 @@ public class Game {
         if (cleanedUp) return;
         cleanedUp = true;
         matchEnding = true;
+        if (settlementTask != null) {
+            settlementTask.cancel();
+            settlementTask = null;
+        }
+        companions.clear();
         if (gameTicker != null) gameTicker.cancel();
         // Release anyone still in the preparation lobby before dropping the
         // list; otherwise a start failure can leave isPreparing()==true with no
@@ -1321,6 +1586,11 @@ public class Game {
     /** The owning manager (also used by tracks for shared lookups). */
     public GameManager getGameManager() {
         return gameManager;
+    }
+
+    /** Companion lanes of this match (never null; empty when the feature is off). */
+    public CompanionManager getCompanions() {
+        return companions;
     }
 
     /** Plays a cue to every player in every lane of this match. */

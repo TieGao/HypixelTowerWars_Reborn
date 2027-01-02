@@ -27,6 +27,8 @@ public final class ItemIdentity {
     public static final String PREPARATION_SKILL = "preparation_skill";
     /** Coloured wool team selector handed out during the preparation phase. */
     public static final String PREPARATION_TEAM = "preparation_team";
+    /** Right-click opener for the preparation container GUI (lanes/skill/companions). */
+    public static final String PREPARATION_MENU = "preparation_menu";
     public static final String SKILL_ITEM = "skill_item";
     /** Instruction book handed out to arena editors. */
     public static final String EDITOR_BOOK = "editor_book";

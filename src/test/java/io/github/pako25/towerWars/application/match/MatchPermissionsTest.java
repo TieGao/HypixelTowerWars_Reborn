@@ -13,7 +13,7 @@ class MatchPermissionsTest {
 
     @Test
     void allDeclaredPermissionsAreUniqueAndNonBlank() {
-        assertEquals(9, MatchPermissions.ALL.size());
+        assertEquals(10, MatchPermissions.ALL.size());
         assertEquals(MatchPermissions.ALL.size(), new HashSet<>(MatchPermissions.ALL).size());
         assertTrue(MatchPermissions.ALL.stream().allMatch(p -> p.startsWith("towerwars.")));
     }

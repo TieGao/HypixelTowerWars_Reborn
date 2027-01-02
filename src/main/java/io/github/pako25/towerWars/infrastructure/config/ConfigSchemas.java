@@ -109,6 +109,7 @@ public final class ConfigSchemas {
         if (NEXT_QUEUE.contains(path)) return EffectPolicy.NEXT_GAME;
         if (path.startsWith("language.") || path.startsWith("summon.")) return EffectPolicy.LIVE_NOW;
         if (path.startsWith("map_events.")) return EffectPolicy.NEXT_GAME;
+        if (path.startsWith("companion.")) return EffectPolicy.NEXT_GAME;
         if (path.startsWith("game.") || path.startsWith("power_creep.")
                 || path.startsWith("rewards.") || path.startsWith("teams.")) {
             return EffectPolicy.NEXT_GAME;

@@ -53,6 +53,11 @@ public class LobbyItemClickListener implements Listener {
                 }
             }
             case OPEN_SKILL_MENU -> skillManager.openMenu(twPlayer);
+            case OPEN_PREP_MENU -> {
+                // Only the in-match preparation room owns this item; outside the
+                // room the stale item is harmless and opens nothing.
+                if (twPlayer.getGame() != null) twPlayer.getGame().openPrepRoom(twPlayer);
+            }
             default -> { }
         }
     }

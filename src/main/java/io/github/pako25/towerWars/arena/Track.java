@@ -12,6 +12,7 @@ import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.domain.mode.RoundResetRules;
 import io.github.pako25.towerWars.domain.mode.StealLifeCompensationRules;
+import io.github.pako25.towerWars.application.event.GameEvents;
 import io.github.pako25.towerWars.tower.Tower;
 import io.github.pako25.towerWars.tower.TowerType;
 import io.github.pako25.towerWars.player.DisplayNames;
@@ -23,6 +24,7 @@ import io.github.pako25.towerWars.util.RefundPolicy;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.ArmorStand;
@@ -39,6 +41,8 @@ public class Track {
     /** Optional arena {@code playerSpawn: [x, y, z]}; null = legacy trackSpawn + 2. */
     private final Location playerSpawn;
     private final Map<io.github.pako25.towerWars.domain.ownership.BlockKey, Tower> placedTowers = new HashMap<>();
+    /** Cached tower-pad locations of this lane; built lazily on the first companion decision. */
+    private List<Location> towerSpotCache;
 
     private static io.github.pako25.towerWars.domain.ownership.BlockKey key(Location location) {
         return io.github.pako25.towerWars.infrastructure.ownership.BlockKeys.of(location);
@@ -97,9 +101,9 @@ public class Track {
      * per member.
      */
     public Track(Location trackSpawn, Plugin plugin, List<TWPlayer> members, Game game, String arenaName, NamedTextColor color, int trackIndex) {
-        if (members == null || members.isEmpty()) {
-            throw new IllegalArgumentException("A track needs at least one player");
-        }
+        if (members == null) members = List.of();
+        // Companion lanes have no TWPlayer at all: they are driven by
+        // CompanionLane and still need a normal Track with its own economy.
         this.trackSpawn = trackSpawn;
         this.plugin = plugin;
         this.members = new ArrayList<>(members);
@@ -327,7 +331,7 @@ public class Track {
         pathSource = "shared";
     }
 
-    public void summonMob(MobType mobType, TWPlayer summoner) {
+    public void summonMob(MobType mobType, MobSummoner summoner) {
         int index = nextPathIndexFor(mobType);
         ArrayList<Vector> path = paths.get(index);
 
@@ -354,7 +358,7 @@ public class Track {
         return index;
     }
 
-    public void summonMob(MobType mobType, ArrayList<Vector> customPath, TWPlayer summoner) {
+    public void summonMob(MobType mobType, ArrayList<Vector> customPath, MobSummoner summoner) {
         TWMob mob = MobBuilder.buildMob(this, customPath, mobType, summoner);
         mobQueue.add(mob);
     }
@@ -506,6 +510,150 @@ public class Track {
         return hasSpaceLeft();
     }
 
+    /**
+     * Buys and places a tower on behalf of the lane itself (companion lanes).
+     *
+     * <p>The lane's shared gold pool pays and no {@code TWPlayer} is involved:
+     * the companion has no inventory, no messages and no player statistics. All
+     * placement rules are identical to the player path, and a failed placement
+     * refunds the pool in full.</p>
+     *
+     * @return true only when the tower is standing and paid for
+     */
+    public boolean placeTowerForLane(TowerType towerType, Location location, int level, int prestige) {
+        if (!alive || towerType == null || location == null) return false;
+        if (!canPlaceTower(location)) return false;
+        int cost = Tower.getTowerBuyCost(towerType, level, prestige);
+        if (cost <= 0 || cost == Integer.MAX_VALUE) return false;
+        if (!teamState.spend(cost)) return false;
+        if (!placeTower(towerType, location, level, prestige)) {
+            teamState.addCoin(cost);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Buys and queues a monster on behalf of the lane itself (companion lanes).
+     *
+     * <p>Mirrors {@code TWPlayer.summonMobResult}: opening summon protection,
+     * gold, stock and the API event all apply, but the payer is the lane's
+     * shared pool instead of a player.</p>
+     *
+     * @return true only when gold/stock were spent and the monster was queued
+     */
+    public boolean summonMobForLane(MobType mobType, MobSummoner summoner, int cost, int income) {
+        if (!alive || mobType == null || summoner == null) return false;
+        if (game != null && game.isSummonProtected()) return false;
+        if (cost < 0 || cost > teamState.getCoin()) return false;
+        boolean infiniteStock = mobType == MobType.DEATH_RIDER;
+        if (!infiniteStock && teamState.getStock() < 1) return false;
+        if (!GameEvents.fireCancellable(new io.github.pako25.towerWars.api.event.TowerWarsMobSummonEvent(
+                summoner.summonerId(), game == null ? uuid : game.getMatchId(), arenaName, uuid,
+                mobType.name(), cost, income))) {
+            return false;
+        }
+        if (!infiniteStock && !teamState.spendStock(1)) return false;
+        if (!teamState.spend(cost)) {
+            if (!infiniteStock) teamState.addStock(1, Settings.getInt("stock.cap"));
+            return false;
+        }
+        teamState.addIncome(income);
+        MobState mobState = mobStates.getMobState(mobType);
+        if (mobState != null) mobState.incrementSummon();
+        game.sendMonstersFrom(uuid, mobType, summoner);
+        return true;
+    }
+
+    /**
+     * Legal, unoccupied tower spots of this lane, ordered from the lane spawn
+     * side so a companion builds towards the incoming monsters.
+     *
+     * <p>Only blocks of the arena's {@code towerPlaceMaterial} are returned,
+     * exactly like the player-facing aim check in {@code PlaceTowerListener}.</p>
+     */
+    public List<Location> findTowerSpots(int limit) {
+        List<Location> spots = new ArrayList<>();
+        if (limit <= 0 || !alive || trackSpawn.getWorld() == null) return spots;
+        World world = trackSpawn.getWorld();
+        Material placeMaterial = resolvePlaceMaterial();
+        // Without the arena's configured placement block there is no safe spot:
+        // accepting any block would let a companion build on the path itself.
+        if (placeMaterial == null) return spots;
+        int[] bounds = getBlockBounds();
+        int baseY = trackSpawn.getBlockY();
+        // Spread new towers: require a minimum gap from every existing tower so
+        // a lane does not end up with a solid block of identical towers in one
+        // corner. When the pad is nearly full the gap shrinks instead of
+        // refusing to build at all.
+        for (int gap = 4; gap >= 1 && spots.size() < limit; gap--) {
+            for (Location candidate : towerSpotCandidates(world, placeMaterial, bounds, baseY)) {
+                if (spots.size() >= limit) break;
+                if (!canPlaceTower(candidate)) continue;
+                if (isTooCloseToExistingTower(candidate, gap)) continue;
+                boolean duplicate = false;
+                for (Location chosen : spots) {
+                    if (chosen.distanceSquared(candidate) < (double) gap * gap) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate) continue;
+                spots.add(candidate);
+            }
+        }
+        return spots;
+    }
+
+    /** True when an already placed tower stands within {@code gap} blocks (horizontally). */
+    private boolean isTooCloseToExistingTower(Location candidate, int gap) {
+        double min = (double) gap * gap;
+        for (Tower tower : placedTowers.values()) {
+            Location existing = tower.getLocation();
+            double dx = existing.getX() - candidate.getX();
+            double dz = existing.getZ() - candidate.getZ();
+            if (dx * dx + dz * dz < min) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Cached placement-pad positions of this lane (world, material and bounds
+     * are immutable for the lifetime of a Track), so a companion decision does
+     * not rescan thousands of blocks every second.
+     */
+    private List<Location> towerSpotCandidates(World world, Material placeMaterial, int[] bounds, int baseY) {
+        List<Location> cached = towerSpotCache;
+        if (cached != null) return cached;
+        List<Location> found = new ArrayList<>();
+        for (int x = bounds[0]; x <= bounds[1]; x++) {
+            for (int z = bounds[2]; z <= bounds[3]; z++) {
+                for (int y = baseY - 3; y <= baseY + 8; y++) {
+                    Location candidate = new Location(world, x, y, z);
+                    if (candidate.getBlock().getType() != placeMaterial) continue;
+                    found.add(candidate);
+                }
+            }
+        }
+        // Build outwards from the lane spawn instead of from the rectangle's
+        // corner, so companions spread their towers along the visible pad
+        // instead of stacking several on adjacent blocks in one corner.
+        found.sort(java.util.Comparator
+                .comparingDouble((Location location) -> location.distanceSquared(trackSpawn))
+                .thenComparingDouble(Location::getX)
+                .thenComparingDouble(Location::getZ));
+        towerSpotCache = found;
+        return found;
+    }
+
+    private Material resolvePlaceMaterial() {
+        try {
+            return game == null ? null : game.getTowerPlaceMaterial();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
     /** True when {@code tower} is still the live registered tower at its location. */
     public boolean isTowerActive(Tower tower) {
         if (tower == null) return false;
@@ -571,6 +719,7 @@ public class Track {
             if (sharedStock) {
                 // One shared pool per lane: refill it once, not once per member.
                 if (!members.isEmpty()) members.get(0).increaseStock();
+                else refillTeamStock();
                 for (TWPlayer member : members) member.updateSidebar(false);
             } else {
                 // Legacy/0.3: every member owns and refills a personal stock.
@@ -578,9 +727,11 @@ public class Track {
                     member.increaseStock();
                     member.updateSidebar(false);
                 }
+                // A companion lane has no member to own a personal stock, so it
+                // always refills the shared pool instead.
+                if (members.isEmpty()) refillTeamStock();
             }
         }
-
         Iterator<ArmorStand> iterator = mobKillDisplays.iterator();
         while (iterator.hasNext()) {
             ArmorStand killDisplay = iterator.next();
@@ -589,6 +740,25 @@ public class Track {
                 iterator.remove();
             }
         }
+    }
+
+    /**
+     * Refills this lane's shared stock pool for a lane without players
+     * (companion lane). Uses the same formula as {@code TWPlayer.increaseStock}
+     * so the pace stays identical to a manned lane.
+     */
+    public void refillTeamStock() {
+        if (game == null || teamState == null) return;
+        int cap = Settings.getInt("stock.cap");
+        int perSecond = Settings.getInt("stock.refill_per_second");
+        int speedupEverySeconds = Math.max(1, Settings.getInt("stock.refill_speedup_every_seconds"));
+        int eliminationBonus = Settings.getInt("stock.refill_elimination_bonus");
+        int maxPerTick = Settings.getInt("stock.refill_max_per_tick");
+        int amount = perSecond
+                + (game.getTickCounter() / (speedupEverySeconds * 4))
+                + game.getRoundEliminations() * eliminationBonus;
+        amount = Math.min(amount, maxPerTick);
+        teamState.addStock(amount, cap);
     }
 
     public Set<TWMob> getMobsInRange(Location location, int range) {
@@ -939,6 +1109,7 @@ public class Track {
         int amount = teamState.getIncome();
         teamState.addCoin(amount);
         for (TWPlayer member : members) {
+            if (!member.isOnline()) continue;
             member.sendIncomeMessage(amount);
             GameSounds.play(member.getPlayer(), SoundCue.INCOME);
         }
@@ -981,6 +1152,15 @@ public class Track {
      */
     public boolean removeMember(TWPlayer member) {
         return members.remove(member);
+    }
+
+    /**
+     * Attaches a mid-match member (forcejoin). The caller runs
+     * {@link TWPlayer#gameStart(Track, Game)} afterwards to give the new
+     * member session state, lease, inventory, sidebar and skill.
+     */
+    public void addMember(TWPlayer member) {
+        if (member != null) members.add(member);
     }
 
     public MobStates getMobStates() {
@@ -1042,6 +1222,16 @@ public class Track {
             }
         }
         return out;
+    }
+
+    /** First online member, or null when the lane has no connected player (companion lane). */
+    public Player getFirstOnlinePlayer() {
+        for (TWPlayer member : members) {
+            if (member != null && member.isOnline() && member.getPlayer() != null) {
+                return member.getPlayer();
+            }
+        }
+        return null;
     }
 
     /** Plays a cue to every online member of this lane. */

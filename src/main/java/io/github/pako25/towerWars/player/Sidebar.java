@@ -242,11 +242,27 @@ public class Sidebar {
         Component members = memberNameTags(player, track);
         if (members != null) {
             line = line.append(Lang.c(player, "sidebar.track_members", members));
+        } else if (track.getMembers().isEmpty()) {
+            // A companion lane has no player name: show its configured bot name
+            // so the sidebar still tells the viewer who is on that lane.
+            Component botName = Component.text(companionNameFor(track), NamedTextColor.GRAY);
+            line = line.append(Lang.c(player, "sidebar.track_members", botName));
         }
         if (twPlayer.getTrack() != null && track.getUUID().equals(twPlayer.getTrack().getUUID())) {
             line = line.append(Lang.c(player, "sidebar.you"));
         }
         return line;
+    }
+
+    /** Configured display name of the companion lane, falling back to a generic label. */
+    private static String companionNameFor(Track track) {
+        io.github.pako25.towerWars.companion.CompanionManager manager =
+                track.getGame() == null ? null : track.getGame().getCompanions();
+        if (manager != null) {
+            io.github.pako25.towerWars.companion.CompanionLane lane = manager.get(track.getTrackIndex());
+            if (lane != null) return lane.getName();
+        }
+        return "Bot";
     }
 
     /**

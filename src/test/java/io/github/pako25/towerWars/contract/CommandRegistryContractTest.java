@@ -33,7 +33,7 @@ class CommandRegistryContractTest {
     @Test
     void registryNamesAndAliasesAreUniqueAndLowercase() {
         SubcommandRegistry registry = SubcommandRegistry.defaults();
-        assertEquals(13, registry.all().size());
+        assertEquals(15, registry.all().size());
         for (SubcommandSpec spec : registry.all()) {
             assertEquals(spec.name(), spec.name().toLowerCase(java.util.Locale.ROOT));
             assertEquals(spec.name(), registry.resolve(spec.name().toUpperCase(java.util.Locale.ROOT)).name());

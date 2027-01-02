@@ -85,9 +85,11 @@ queue:
   # Minimum players needed to start a lobby countdown.
   # Set to 1 if you want to play/test alone.
   min_players: 2
-  # Lobby gathering countdown length in seconds (time to join the queue/team
-  # before the separate 30-second in-arena preparation phase starts).
-  countdown_seconds: 30
+  # Lobby gathering countdown length in seconds. Matchmaking and preparation
+  # are now ONE phase: the preparation room opens immediately and runs its own
+  # countdown (game.preparation_seconds). Keep this short so players enter the
+  # room right away instead of waiting twice.
+  countdown_seconds: 2
   # Whether /towerwars forcestart still requires min_players.
   # false (default): an operator can force-start with any number of players >= 1.
   force_start_requires_min_players: false
@@ -107,6 +109,31 @@ summon:
   # Original: auto-summon switches itself off when the monster evolves.
   auto_summon_disable_on_evolution: true
 
+
+# ----------------------------------------------------------------------------
+#  Companion lanes (replica-only extension: headless AI opponents)
+# ----------------------------------------------------------------------------
+#  A companion is a player-less lane that spends its own lane economy on
+#  towers and monsters. It never moves and never fights: it only builds and
+#  sends monsters. Companions fill the free lanes of a SOLO match, so one
+#  player plus up to five companions forms a full six-lane game.
+#
+#  Set count to 0 to disable the feature. Team matches never get companions.
+# ----------------------------------------------------------------------------
+companion:
+  enabled: true
+  # How many empty lanes are filled (0-5). 5 + the player = a full six lanes.
+  count: 5
+  # easy | normal | hard. Higher difficulty builds faster and denser.
+  difficulty: normal
+  # Display names used by the lanes in order; extra companions fall back to
+  # Bot-<index>. Shown in the sidebar and above their monsters.
+  names:
+    - "Ally_Ash"
+    - "Ally_Birch"
+    - "Ally_Cedar"
+    - "Ally_Dune"
+    - "Ally_Elm"
 language:
   # Fallback language when the player's client locale has no translation.
   # Available locales are the folders under plugins/TowerWarsReborn/lang/.
