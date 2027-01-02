@@ -69,18 +69,18 @@ public class UpgradeTowerInventory implements Menu {
         ItemStack showRangeItem = new ItemStack(Material.REDSTONE, 1);
         ItemMeta showRangeItemMeta = showRangeItem.getItemMeta();
         showRangeItemMeta.displayName(Lang.c(player, "inv.upgrade.show_range"));
-        showRangeItemMeta.lore(Lang.list(player, "inv.upgrade.show_range_lore"));
+        showRangeItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(Lang.list(player, "inv.upgrade.show_range_lore")));
         showRangeItem.setItemMeta(showRangeItemMeta);
         tag(showRangeItem, PdcKeys.ACTION_SHOW_RANGE);
 
         ItemStack statsItem = new ItemStack(Material.PAPER, 1);
         ItemMeta statsItemMeta = statsItem.getItemMeta();
         statsItemMeta.displayName(Lang.c(player, "inv.upgrade.stats"));
-        statsItemMeta.lore(List.of(
+        statsItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(List.of(
                 Lang.c(player, "inv.upgrade.shots", tower.getShots()),
                 Lang.c(player, "inv.upgrade.damage_dealt", tower.getDamageDealt()),
                 Lang.c(player, "inv.upgrade.kills", tower.getKills())
-        ));
+        )));
         statsItem.setItemMeta(statsItemMeta);
         tag(statsItem, PdcKeys.ACTION_TOWER_STATS);
 
@@ -108,7 +108,7 @@ public class UpgradeTowerInventory implements Menu {
                 lore.add(Lang.c(player, "inv.upgrade.special"));
                 lore.addAll(DisplayNames.towerSpecial(player, tower.getTowerType(), "levels", level + 1, rawSpecial));
             }
-            upgradeItemMeta.lore(lore);
+            upgradeItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
         } else {
             List<Component> lore = new ArrayList<>(List.of(
                     Component.text(""),
@@ -128,7 +128,7 @@ public class UpgradeTowerInventory implements Menu {
                     lore.add(Lang.c(player, "inv.upgrade.special"));
                     lore.addAll(DisplayNames.towerSpecial(player, tower.getTowerType(), "levels", level, rawSpecial));
                 }
-                upgradeItemMeta.lore(lore);
+                upgradeItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
             } else {
                 //prestige zakupljen
                 String rawSpecial = cfg.getString(key + ".prestiges." + prestige + ".special");
@@ -137,7 +137,7 @@ public class UpgradeTowerInventory implements Menu {
                     lore.add(Lang.c(player, "inv.upgrade.special"));
                     lore.addAll(DisplayNames.towerSpecial(player, tower.getTowerType(), "prestiges", prestige, rawSpecial));
                 }
-                upgradeItemMeta.lore(lore);
+                upgradeItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
             }
         }
         upgradeItem.setItemMeta(upgradeItemMeta);
@@ -146,16 +146,16 @@ public class UpgradeTowerInventory implements Menu {
         ItemStack sellItem = new ItemStack(Material.EMERALD, 1);
         ItemMeta sellItemMeta = sellItem.getItemMeta();
         sellItemMeta.displayName(Lang.c(player, "inv.upgrade.sell"));
-        sellItemMeta.lore(buildSellLore(player));
+        sellItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(buildSellLore(player)));
         sellItem.setItemMeta(sellItemMeta);
         tag(sellItem, PdcKeys.ACTION_SELL);
 
         ItemStack replaceItem = new ItemStack(Material.CRAFTING_TABLE, 1);
         ItemMeta replaceItemMeta = replaceItem.getItemMeta();
         replaceItemMeta.displayName(Lang.c(player, "inv.upgrade.replace"));
-        replaceItemMeta.lore(List.of(
+        replaceItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(List.of(
                 Lang.c(player, "inv.upgrade.replace_lore")
-        ));
+        )));
         replaceItem.setItemMeta(replaceItemMeta);
         tag(replaceItem, PdcKeys.ACTION_REPLACE);
 
@@ -191,7 +191,7 @@ public class UpgradeTowerInventory implements Menu {
                 lore1.add(Lang.c(player, "inv.upgrade.special"));
                 lore1.addAll(DisplayNames.towerSpecial(player, tower.getTowerType(), "prestiges", 1, rawSpecial1));
             }
-            prestige1ItemMeta.lore(lore1);
+            prestige1ItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore1));
             prestige1Item.setItemMeta(prestige1ItemMeta);
             tagPrestige(prestige1Item, 1);
 
@@ -220,7 +220,7 @@ public class UpgradeTowerInventory implements Menu {
                 lore2.add(Lang.c(player, "inv.upgrade.special"));
                 lore2.addAll(DisplayNames.towerSpecial(player, tower.getTowerType(), "prestiges", 2, rawSpecial2));
             }
-            prestige2ItemMeta.lore(lore2);
+            prestige2ItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore2));
             prestige2Item.setItemMeta(prestige2ItemMeta);
             tagPrestige(prestige2Item, 2);
 

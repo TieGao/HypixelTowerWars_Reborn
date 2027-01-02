@@ -134,7 +134,7 @@ public class SummonMobInventory extends PaginatedMenu {
                     PdcKeys.Storage.writeString(meta.getPersistentDataContainer(), plugin,
                             PdcKeys.MOB_TYPE, mobState.getMobType().name());
                 }
-                meta.lore(lore);
+                meta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
                 item.setItemMeta(meta);
             }
 

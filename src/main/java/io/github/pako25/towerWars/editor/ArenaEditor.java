@@ -586,7 +586,7 @@ public class ArenaEditor {
         ItemStack saveItem = new ItemStack(Material.CLOCK);
         ItemMeta saveItemMeta = saveItem.getItemMeta();
         saveItemMeta.displayName(Lang.c(player, "editor.item.exit.name"));
-        saveItemMeta.lore(Lang.list(player, "editor.item.exit.lore"));
+        saveItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(Lang.list(player, "editor.item.exit.lore")));
         saveItem.setItemMeta(saveItemMeta);
 
         player.getInventory().setItem(SLOT_OPTIONS, optionsItem);

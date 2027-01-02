@@ -120,8 +120,10 @@ public class Game {
     private final List<TWPlayer> preparingPlayers = new ArrayList<>();
     private final Map<UUID, Integer> selectedTeams = new HashMap<>();
     private int preparationLanes;
-    private int preparationTicksLeft;
-    private int lastPreparationSecond = -1;
+    /** Ticks inside the current second (the ticker fires every 5 ticks; 4 = 1 second). */
+    private int prepSecondDivider = 0;
+    /** Queue this match's preparation room was opened from, for start rules. */
+    private GameQueue sourceQueue;
 
     /**
      * Mode-aware constructor used by {@link GameManager} with the values from
@@ -163,6 +165,11 @@ public class Game {
         this.mode = modeDefinition.mode();
         this.teamSize = modeDefinition.teamSize();
         startGame(twPlayers);
+    }
+
+    /** Binds the queue that opened this room (start rules + countdown owner). */
+    public void attachSourceQueue(GameQueue queue) {
+        this.sourceQueue = queue;
     }
 
     /** Stable identity of this match, carried by every player's session scope. */
@@ -459,8 +466,7 @@ public class Game {
             throw new IllegalArgumentException("No online players entered preparation for " + arenaName);
         }
 
-        preparationTicksLeft = seconds * 4;
-        lastPreparationSecond = seconds;
+        prepSecondDivider = 0;
         // One merged room: matchmaking and preparation are the same phase.
         this.prepRoom = new PrepRoom(preparationLanes, teamSize, seconds);
         this.prepRoom.setCompanions(io.github.pako25.towerWars.companion.CompanionSettings.count());
@@ -472,7 +478,7 @@ public class Game {
         }
         for (TWPlayer twPlayer : preparingPlayers) {
             twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.started", seconds));
-            sendPreparationActionBar(twPlayer);
+            sendPreparationActionBar(twPlayer, seconds);
         }
     }
 
@@ -500,7 +506,7 @@ public class Game {
         prepRoom.addPlayer(twPlayer.getPlayer().getUniqueId());
         twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.room.joined",
                 Math.max(0, prepRoom.secondsLeft())));
-        sendPreparationActionBar(twPlayer);
+        sendPreparationActionBar(twPlayer, prepRoom == null ? 0 : Math.max(0, prepRoom.secondsLeft()));
         for (TWPlayer other : new ArrayList<>(preparingPlayers)) {
             if (other == twPlayer || other.getPlayer() == null || !other.getPlayer().isOnline()) continue;
             other.getPlayer().sendMessage(Lang.c(other.getPlayer(), "prep.room.player_joined",
@@ -522,6 +528,9 @@ public class Game {
         if (player == null || plugin == null) return;
         player.getInventory().clear();
         GameQueue.giveLeaveItem(twPlayer);
+        // Restored: the standalone skill-selector book (right-click opens the
+        // skill menu) alongside the preparation-room item and the leave clock.
+        GameQueue.givePreparationSkillItem(twPlayer);
         givePrepMenuItem(twPlayer);
     }
 
@@ -539,11 +548,12 @@ public class Game {
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             meta.displayName(Lang.c(player, "prep.menu.item_name"));
-            meta.lore(Lang.list(player, "prep.menu.item_lore"));
+            meta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(Lang.list(player, "prep.menu.item_lore")));
             item.setItemMeta(meta);
         }
         ItemIdentity.mark(item, plugin, ItemIdentity.PREPARATION_MENU);
-        player.getInventory().setItem(0, item);
+        // Slot 1: slot 0 belongs to the restored skill-selector book.
+        player.getInventory().setItem(1, item);
     }
 
     /** Opens the 54-slot preparation container for one participant. */
@@ -577,7 +587,7 @@ public class Game {
     /** Confirm button: shorten the remaining countdown to a short grace. */
     public void requestEarlyStart() {
         if (!preparing || prepRoom == null) return;
-        if (preparationTicksLeft > 4) preparationTicksLeft = 4;
+        prepRoom.skipTo(1);
     }
 
     private void tickPreparation() {
@@ -586,21 +596,26 @@ public class Game {
             cleanup();
             return;
         }
-        preparationTicksLeft--;
-        int secondsLeft = Math.max(0, (preparationTicksLeft + 3) / 4);
-        // Keep the room's own clock in sync so the container header counts down.
-        boolean roomReady = prepRoom != null && prepRoom.tickSecond();
-        if (secondsLeft == lastPreparationSecond) return;
-        lastPreparationSecond = secondsLeft;
+        // The preparation room's own clock is the ONLY countdown (ZombiesAA
+        // style): matchmaking and preparation are one phase, so there is no
+        // separate queue timer to bridge. The ticker fires every 5 ticks, so
+        // four calls make one second.
+        prepSecondDivider++;
+        boolean roomReady = false;
+        if (prepSecondDivider >= 4) {
+            prepSecondDivider = 0;
+            roomReady = prepRoom != null && prepRoom.tickSecond();
+        }
+        int secondsLeft = prepRoom == null ? 0 : Math.max(0, prepRoom.secondsLeft());
 
-        if (secondsLeft <= 0 || roomReady) {
+        if (roomReady || secondsLeft <= 0) {
             finishPreparation();
             return;
         }
         boolean announce = secondsLeft == 10 || (secondsLeft >= 1 && secondsLeft <= 5);
         for (TWPlayer twPlayer : new ArrayList<>(preparingPlayers)) {
             if (twPlayer.getPlayer() == null || !twPlayer.getPlayer().isOnline()) continue;
-            sendPreparationActionBar(twPlayer);
+            sendPreparationActionBar(twPlayer, secondsLeft);
             // Refresh only an already-open container, in place: the room is never
             // forced on the player and a closed room stays closed.
             refreshPrepRoom(twPlayer);
@@ -610,9 +625,8 @@ public class Game {
         }
     }
 
-    private void sendPreparationActionBar(TWPlayer twPlayer) {
+    private void sendPreparationActionBar(TWPlayer twPlayer, int secondsLeft) {
         if (twPlayer == null || twPlayer.getPlayer() == null) return;
-        int secondsLeft = Math.max(0, (preparationTicksLeft + 3) / 4);
         Integer lane = selectedTeams.get(twPlayer.getPlayer().getUniqueId());
         Component team = lane == null
                 ? Lang.c(twPlayer.getPlayer(), "prep.team_none")
@@ -666,7 +680,7 @@ public class Game {
             selectedTeams.put(member.getPlayer().getUniqueId(), lane);
             member.getPlayer().sendMessage(Lang.c(member.getPlayer(), "prep.team_selected",
                     teamLabel(member, lane), total, teamSize));
-            sendPreparationActionBar(member);
+            sendPreparationActionBar(member, prepRoom == null ? 0 : Math.max(0, prepRoom.secondsLeft()));
         }
         return true;
     }
@@ -699,7 +713,26 @@ public class Game {
             cleanup();
             return;
         }
-        for (TWPlayer remaining : preparingPlayers) sendPreparationActionBar(remaining);
+        for (TWPlayer remaining : preparingPlayers) {
+            sendPreparationActionBar(remaining, prepRoom == null ? 0 : Math.max(0, prepRoom.secondsLeft()));
+        }
+    }
+
+    /**
+     * Countdown reached zero with too few players to satisfy the queue's start
+     * rule: cancel the room, return everyone to the lobby with a clear message.
+     */
+    private void cancelPreparation() {
+        if (prepRoom != null) prepRoom.close();
+        for (TWPlayer twPlayer : new ArrayList<>(preparingPlayers)) {
+            if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
+                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.cancelled_min_players"));
+            }
+            twPlayer.exitPreparation(true);
+        }
+        preparingPlayers.clear();
+        selectedTeams.clear();
+        cleanup();
     }
 
     private void finishPreparation() {
@@ -715,6 +748,14 @@ public class Game {
             preparingPlayers.clear();
             selectedTeams.clear();
             cleanup();
+            return;
+        }
+        // The room's countdown has run out: only start when the queue's start
+        // rule is satisfied, otherwise cancel the room and return everyone to
+        // the lobby (ZombiesAA style: the countdown can always resolve, it
+        // never stalls at zero).
+        if (sourceQueue != null && !sourceQueue.isStartable()) {
+            cancelPreparation();
             return;
         }
 

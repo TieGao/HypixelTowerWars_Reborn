@@ -6,8 +6,6 @@ import io.github.pako25.towerWars.domain.arena.ArenaSlot;
 import io.github.pako25.towerWars.domain.mode.GameModeDefinition;
 import io.github.pako25.towerWars.domain.session.SessionScope;
 import io.github.pako25.towerWars.domain.session.SessionState;
-import io.github.pako25.towerWars.audio.GameSounds;
-import io.github.pako25.towerWars.audio.SoundCue;
 import io.github.pako25.towerWars.player.TWPlayer;
 import io.github.pako25.towerWars.config.Settings;
 import io.github.pako25.towerWars.lang.Lang;
@@ -15,33 +13,27 @@ import io.github.pako25.towerWars.team.TeamMode;
 import io.github.pako25.towerWars.companion.CompanionSettings;
 import io.github.pako25.towerWars.team.TeamRules;
 import io.github.pako25.towerWars.util.ItemIdentity;
-import net.kyori.adventure.bossbar.BossBar;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import io.github.pako25.towerWars.util.ItemText;
 import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * One lobby queue for one arena and one mode (solo or team).
+ * One merged matchmaking + preparation room for one arena and one mode.
  *
- * <p>Team mode is the same queue with {@code maxPlayers = lanes * team_size}
- * (6 lanes x 2 = 12), {@code teams.min_players} as its minimum and an
- * additional "even number of players" rule: players are paired in join order,
- * so an odd player has no lane to play on. The countdown only runs while the
- * queue is startable and is cancelled (with a message) when the count becomes
- * odd again.</p>
+ * <p>ZombiesAA-style single phase: joining this queue <em>is</em> entering the
+ * preparation room. The first queued player opens the match, every later
+ * player lands straight in the same live room, the hotbar carries the
+ * skill / settings / leave items from the moment a player arrives, and the
+ * room's own countdown ({@code game.preparation_seconds}) is the only clock.
+ * There is no separate waiting-area phase and no queue boss-bar timer.</p>
  */
 public class GameQueue {
     private final String arenaName;
@@ -53,22 +45,17 @@ public class GameQueue {
     private final int lanes;
     private final int maxPlayers;
     private final int minPlayers;
-    private final int startWaitTime = Math.max(1, Settings.getInt("queue.countdown_seconds"));
     private final GameManager gameManager;
-    /** Where queued players wait inside the selected map; null keeps the legacy shared-lobby queue behaviour. */
-    private final Location waitingSpawn;
-    /** Slot chosen for the waiting spot so the match starts in the same world. */
+    /** Slot chosen for the room so the match starts in that same world. */
     private final ArenaSlot matchmakingSlot;
 
     private final ArrayList<TWPlayer> players = new ArrayList<>();
-    private BukkitTask countdownTimer;
-    private int countdown = 0;
     /**
      * The match whose preparation room is already hosting this queue.
      *
-     * <p>Matchmaking and preparation are parallel: the first queued player
+     * <p>Matchmaking and preparation are one phase: the first queued player
      * makes GameManager create the match, and every later player joins that
-     * same live room instead of waiting for a separate "match found" step.</p>
+     * same live room instead of waiting for a separate \"match found\" step.</p>
      */
     private Game liveGame;
 
@@ -91,7 +78,6 @@ public class GameQueue {
                 Settings.getInt("queue.min_players"), Settings.getInt("teams.min_players"));
 
         this.matchmakingSlot = resolveMatchmakingSlot(arenaName);
-        this.waitingSpawn = resolveWaitingSpawn(arenaName, cfg, this.matchmakingSlot);
         addPlayer(player);
     }
 
@@ -133,83 +119,31 @@ public class GameQueue {
         return lanes;
     }
 
-    /**
-     * Starts the lobby countdown when the queue is startable and no countdown
-     * is running yet. Public so GameManager can start it when a player leaving
-     * a team queue makes the remaining count even again.
-     */
-    public void startCountdown() {
-        if (countdownTimer != null && !countdownTimer.isCancelled()) return;
-        if (!isStartable()) return;
-
-        // Matchmaking and preparation are ONE phase: as soon as the queue is
-        // startable the match is created and every player lands directly in the
-        // preparation room, whose own countdown (game.preparation_seconds) is the
-        // only wait there is. This timer therefore only bridges the hand-off.
-        countdown = 0;
-        countdownTimer = (new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!isStartable()) {
-                    cancel();
-                    return;
-                }
-                countdown--;
-                updateBossBars();
-
-                if (countdown < 1) {
-                    cancel();
-                    gameManager.startGameByCountdown(getQueueKey());
-                }
-            }
-        }).runTaskTimer(CustomConfig.getPlugin(), 20L, 20L);
-        for (TWPlayer twPlayer : players) {
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "prep.room.opening"));
-        }
-    }
-
-    private void sendCountDownMessage() {
-        for (TWPlayer twPlayer : players) {
-            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.countdown_message", countdown));
-            GameSounds.play(twPlayer.getPlayer(), SoundCue.COUNTDOWN);
-        }
-    }
-
     public boolean removePlayer(TWPlayer twPlayer) {
-        if (containsPlayer(twPlayer)) {
-            players.remove(twPlayer);
-            // Leaving the queue also leaves the shared preparation room.
-            if (liveGame != null && liveGame.isPreparing()) {
-                liveGame.removePreparingPlayer(twPlayer, true);
-                if (!liveGame.isPreparing()) liveGame = null;
-            }
-            twPlayer.setInLobby(false);
-            twPlayer.clearBossBar();
-            // The player left the queue voluntarily: release TowerWars' lease so
-            // ArcadeCore restores the lobby baseline and returns them to the lobby.
-            twPlayer.releaseLeaseForQueueExit();
-            if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
-                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.left"));
-            }
-            for (TWPlayer p1 : players) {
-                if (!p1.equals(twPlayer)) {
-                    if (p1.getPlayer() != null && p1.getPlayer().isOnline()) {
-                        p1.getPlayer().sendMessage(Lang.c(p1.getPlayer(), "queue.player_left",
-                                twPlayer.getPlayer().displayName(), players.size(), maxPlayers));
-                    }
-                }
-            }
-            // The last player in a team queue is the one without a partner
-            // whenever the count is odd again.
-            if (mode == TeamMode.TEAM && !players.isEmpty() && players.size() % teamSize != 0) {
-                TWPlayer waiting = players.get(players.size() - 1);
-                waiting.getPlayer().sendMessage(Lang.c(waiting.getPlayer(), "teams.waiting_for_partner"));
-            }
-            updateBossBars();
-            if (gameManager.getSignManager() != null) gameManager.getSignManager().updateSigns();
-            return true;
+        if (!containsPlayer(twPlayer)) return false;
+        players.remove(twPlayer);
+        // Leaving the queue also leaves the shared preparation room.
+        if (liveGame != null && liveGame.isPreparing()) {
+            liveGame.removePreparingPlayer(twPlayer, true);
+            if (!liveGame.isPreparing()) liveGame = null;
         }
-        return false;
+        twPlayer.setInLobby(false);
+        twPlayer.clearBossBar();
+        // The player left voluntarily: release TowerWars' lease so ArcadeCore
+        // restores the lobby baseline and returns them to the lobby.
+        twPlayer.releaseLeaseForQueueExit();
+        if (twPlayer.getPlayer() != null && twPlayer.getPlayer().isOnline()) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.left"));
+        }
+        broadcastPlayerLeft(twPlayer);
+        // The last player in a team queue is the one without a partner
+        // whenever the count is odd again.
+        if (mode == TeamMode.TEAM && !players.isEmpty() && players.size() % teamSize != 0) {
+            TWPlayer waiting = players.get(players.size() - 1);
+            waiting.getPlayer().sendMessage(Lang.c(waiting.getPlayer(), "teams.waiting_for_partner"));
+        }
+        if (gameManager.getSignManager() != null) gameManager.getSignManager().updateSigns();
+        return true;
     }
 
     public boolean containsPlayer(TWPlayer twPlayer) {
@@ -220,71 +154,92 @@ public class GameQueue {
         return modeDefinition.queuePolicy().isFull(players.size(), lanes);
     }
 
+    /**
+     * ZombiesAA-style single-phase join: the queue row, the preparation room,
+     * the hotbar items and the countdown are ONE step.
+     *
+     * <p>The player is queued and immediately handed to the live preparation
+     * room (founding it when this is the first arrival). {@link Game#joinPreparation}
+     * teleports them to the room, fills the hotbar with the skill book, the
+     * preparation-room item and the leave clock, and the room countdown
+     * ({@code game.preparation_seconds}) is already running. There is no
+     * intermediate waiting area and no second countdown.</p>
+     */
     public void addPlayer(TWPlayer twPlayer) {
-        if (isFull()) return;
+        if (twPlayer == null || twPlayer.getPlayer() == null) return;
+        if (players.contains(twPlayer)) return;
+        if (isFull()) {
+            twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.room_full"));
+            return;
+        }
         players.add(twPlayer);
         sendPlayerJoinMessage(twPlayer);
+
+        Player player = twPlayer.getPlayer();
+        player.setGameMode(GameMode.ADVENTURE);
+        // A preparation participant must come from QUEUED; the room's
+        // enterPreparation then performs QUEUED -> PREPARING itself.
+        if (twPlayer.isIdle()) {
+            twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
+        }
 
         // A room whose match already started can no longer accept arrivals.
         if (liveGame != null && !liveGame.isPreparing()) liveGame = null;
 
-        // Matchmaking and preparation run in parallel: the queue itself is the
-        // preparation room. The first arrival opens the match; later arrivals
-        // are added to the same live room while its 30s countdown runs.
-        if (liveGame != null) {
-            if (liveGame.joinPreparation(twPlayer)) {
-                twPlayer.transitionTo(SessionState.PREPARING, SessionScope.forMatch(
-                        liveGame.getMatchId(), null, arenaName));
-                twPlayer.clearBossBar();
-                return;
-            }
-            // Room full or already closing: fall through to a fresh queue slot.
-        }
-        // First arrival: open the room with this player as its founder. The
-        // match constructor performs the QUEUED -> PREPARING transition itself.
+        // First arrival opens the room with this player as its founder. A
+        // re-opened queue that still finds the live room reuses it; both paths
+        // converge on joinPreparation, which is idempotent for the founder.
         if (liveGame == null) {
-            // A preparation participant must come from QUEUED, so the founder is
-            // placed in the queue state before the room is created.
-            twPlayer.getPlayer().setGameMode(GameMode.ADVENTURE);
-            if (twPlayer.isIdle()) {
-                twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
-            }
             liveGame = gameManager.openPreparationRoom(this);
-            if (liveGame != null) {
-                twPlayer.clearBossBar();
-                return;
+        }
+        if (liveGame == null || !liveGame.joinPreparation(twPlayer)) {
+            // No slot, room closing or room full: undo the join completely so
+            // nobody is stranded in a queue row without a room. Back to IDLE,
+            // otherwise the batch caller would treat the player as a failed
+            // member and later joins as "already in queue".
+            players.remove(twPlayer);
+            broadcastPlayerLeft(twPlayer);
+            twPlayer.clearBossBar();
+            if (twPlayer.state() == SessionState.QUEUED) {
+                twPlayer.transitionTo(SessionState.IDLE, SessionScope.EMPTY);
             }
+            twPlayer.releaseLeaseForQueueExit();
+            player.sendMessage(Lang.c(player, "queue.room_full"));
+            return;
         }
-        // No slot available (or room creation failed): fall back to a plain
-        // queue row so the player is not silently stranded.
-        twPlayer.getPlayer().setGameMode(GameMode.ADVENTURE);
-        if (twPlayer.isIdle()) {
-            twPlayer.transitionTo(SessionState.QUEUED, SessionScope.forQueue(arenaName));
-        }
-        enterMapWaitingArea(twPlayer);
         twPlayer.clearBossBar();
     }
 
+    /** Tells the remaining room members that one queued player is gone. */
+    private void broadcastPlayerLeft(TWPlayer twPlayer) {
+        for (TWPlayer p1 : players) {
+            if (p1.equals(twPlayer)) continue;
+            if (p1.getPlayer() != null && p1.getPlayer().isOnline()) {
+                p1.getPlayer().sendMessage(Lang.c(p1.getPlayer(), "queue.player_left",
+                        twPlayer.getPlayer().displayName(), players.size(), maxPlayers));
+            }
+        }
+    }
+
     /**
-     * Cancels the countdown and releases every queued player without starting
-     * a match (plugin disable/reload). Restores lobby snapshots so nobody is
-     * left in queue state.
+     * Releases every queued player without starting a match (plugin
+     * disable/reload). Restores lobby snapshots so nobody is left in queue state.
      */
     public void cancelAndClear() {
-        cancelCountdown(false);
         for (TWPlayer twPlayer : new ArrayList<>(players)) {
             twPlayer.setInLobby(false);
             twPlayer.clearBossBar();
             twPlayer.releaseLeaseForQueueExit();
         }
         players.clear();
+        liveGame = null;
     }
 
     // ------------------------------------------------------------------
-    // In-map waiting area (no sky platform)
+    // Room slot selection
     // ------------------------------------------------------------------
 
-    /** Picks the free arena slot whose world will host both the waiting room and the match. */
+    /** Picks the free arena slot whose world will host the preparation room and the match. */
     private ArenaSlot resolveMatchmakingSlot(String arenaName) {
         if (gameManager == null) return null;
         try {
@@ -300,78 +255,14 @@ public class GameQueue {
         }
     }
 
-    /** Resolves the waiting spot inside the selected arena map (lobbyLocation / playerSpawn / first lane spawn). */
-    private Location resolveWaitingSpawn(String arenaName, FileConfiguration cfg, ArenaSlot slot) {
-        JavaPlugin plugin = CustomConfig.getPlugin();
-        if (plugin == null) return null;
-        World world = null;
-        if (slot != null && slot.worldName() != null) {
-            world = plugin.getServer().getWorld(slot.worldName());
-        }
-        if (world == null && cfg != null) {
-            String worldName = cfg.getString("worldName");
-            if (worldName != null) world = plugin.getServer().getWorld(worldName);
-        }
-        if (world == null) {
-            plugin.getLogger().warning("Could not find an arena world for the waiting area of '" + arenaName + "'.");
-            return null;
-        }
-        return ArenaWaitingSpot.resolve(arenaName, world);
-    }
-
-    /** Teleports a newly queued player straight into the selected arena map. */
-    private void enterMapWaitingArea(TWPlayer twPlayer) {
-        Player player = twPlayer == null ? null : twPlayer.getPlayer();
-        if (player == null || !player.isOnline() || waitingSpawn == null) return;
-        player.closeInventory();
-        player.setGameMode(GameMode.ADVENTURE);
-        if (!player.teleport(waitingSpawn)) {
-            JavaPlugin plugin = CustomConfig.getPlugin();
-            if (plugin != null) {
-                plugin.getLogger().warning("Could not teleport " + player.getName()
-                        + " into the map waiting area for '" + arenaName + "'.");
-            }
-            return;
-        }
-        protectInWaitingArea(player);
-        player.sendMessage(Lang.c(player, "queue.room_entered"));
-    }
-
-    /**
-     * Core clears its lobby buffs when a leased player leaves a lobby world, so
-     * the in-map waiting area restores the safe waiting state itself.
-     */
-    private static void protectInWaitingArea(Player player) {
-        player.setFallDistance(0F);
-        player.setFireTicks(0);
-        player.setHealth(20.0);
-        player.setFoodLevel(20);
-        player.setSaturation(20F);
-        player.setAllowFlight(true);
-        player.setFlying(true);
-        player.setInvulnerable(true);
-    }
-
-    /** Slot chosen for the waiting spot; the match should start in that same world. */
+    /** Slot chosen for the room; the match should start in that same world. */
     public ArenaSlot getMatchmakingSlot() {
         return matchmakingSlot;
     }
 
-    private void giveLobbyItems(TWPlayer twPlayer) {
-        Player player = twPlayer.getPlayer();
-        JavaPlugin plugin = CustomConfig.getPlugin();
-
-        giveLeaveItem(twPlayer);
-
-        ItemStack statsItem = new ItemStack(Material.DARK_OAK_SIGN);
-        ItemMeta statsItemMeta = statsItem.getItemMeta();
-        statsItemMeta.displayName(Lang.c(player, "queue.item.stats.name"));
-        statsItemMeta.lore(Lang.list(player, "queue.item.stats.lore"));
-        statsItem.setItemMeta(statsItemMeta);
-        ItemIdentity.mark(statsItem, plugin, ItemIdentity.LOBBY_STATS);
-        player.getInventory().setItem(7, statsItem);
-
-        givePreparationSkillItem(twPlayer);
+    /** The live match whose preparation room hosts this queue, or null. */
+    public Game getLiveGame() {
+        return liveGame;
     }
 
     /** Leave-queue clock shared by the queue lobby and the in-map preparation phase. */
@@ -382,7 +273,7 @@ public class GameQueue {
         ItemStack leaveItem = new ItemStack(Material.CLOCK);
         ItemMeta leaveItemMeta = leaveItem.getItemMeta();
         leaveItemMeta.displayName(Lang.c(player, "queue.item.leave.name"));
-        leaveItemMeta.lore(Lang.list(player, "queue.item.leave.lore"));
+        leaveItemMeta.lore(ItemText.plainLore(Lang.list(player, "queue.item.leave.lore")));
         leaveItem.setItemMeta(leaveItemMeta);
         ItemIdentity.mark(leaveItem, plugin, ItemIdentity.LOBBY_LEAVE);
         player.getInventory().setItem(8, leaveItem);
@@ -397,7 +288,7 @@ public class GameQueue {
         ItemMeta meta = skillItem.getItemMeta();
         if (meta != null) {
             meta.displayName(Lang.c(player, "queue.item.skill.name"));
-            meta.lore(Lang.list(player, "queue.item.skill.lore"));
+            meta.lore(ItemText.plainLore(Lang.list(player, "queue.item.skill.lore")));
             skillItem.setItemMeta(meta);
         }
         ItemIdentity.mark(skillItem, plugin, ItemIdentity.PREPARATION_SKILL);
@@ -446,70 +337,16 @@ public class GameQueue {
         return 1;
     }
 
-    /** True while the lobby start countdown task is running. */
+    /** True while the merged preparation room is counting down to the match. */
     public boolean isCountingDown() {
-        return countdownTimer != null && !countdownTimer.isCancelled();
+        return liveGame != null && liveGame.isPreparing() && liveGame.getPrepRoom() != null;
     }
 
-    /** Whole seconds left on the lobby start countdown, 0 when no countdown is running. */
+    /** Whole seconds left on the preparation-room countdown, 0 when idle. */
     public int getCountdownSeconds() {
-        return isCountingDown() ? countdown : 0;
+        return liveGame != null && liveGame.getPrepRoom() != null
+                ? Math.max(0, liveGame.getPrepRoom().secondsLeft())
+                : 0;
     }
 
-    public void cancelCountdown(boolean announce) {
-        if (countdownTimer != null && !countdownTimer.isCancelled()) {
-            countdownTimer.cancel();
-        }
-        if (announce) {
-            for (TWPlayer twPlayer : players) {
-                twPlayer.getPlayer().sendMessage(Lang.c(twPlayer.getPlayer(), "queue.countdown_canceled"));
-            }
-            updateBossBars();
-        }
-    }
-
-    private void setBossBar(TWPlayer twPlayer) {
-        float progress = 1;
-        if (countdownTimer != null && !countdownTimer.isCancelled()) progress = (float) countdown / startWaitTime;
-        BossBar bossBar = BossBar.bossBar(bossBarName(twPlayer.getPlayer(), progress), progress, BossBar.Color.BLUE, BossBar.Overlay.PROGRESS);
-
-        twPlayer.setBossBar(bossBar);
-    }
-
-    private Component bossBarName(Player player, float progress) {
-        Component name = Component.text(arenaName + "   ", NamedTextColor.RED);
-        if (mode == TeamMode.TEAM) {
-            name = name.append(Lang.c(player, "teams.bossbar.mode", Lang.c(player, "teams.mode_team")));
-        }
-        name = name.append(Lang.c(player, "queue.bossbar.players", players.size(), maxPlayers));
-        if (mode == TeamMode.TEAM) {
-            int pairedTeams = players.size() / teamSize;
-            int maxTeams = maxPlayers / teamSize;
-            name = name.append(Lang.c(player, "teams.bossbar.teams", pairedTeams, maxTeams));
-        }
-        if (progress != 1) {
-            name = name.append(Lang.c(player, "queue.bossbar.starting", countdown));
-        }
-        return name;
-    }
-
-    private void updateBossBars() {
-        float progress = 1;
-        if (countdownTimer != null && !countdownTimer.isCancelled()) progress = (float) countdown / startWaitTime;
-
-        for (TWPlayer twPlayer : players) {
-            if (twPlayer.getBossBar() == null) {
-                setBossBar(twPlayer);
-                continue;
-            }
-
-            BossBar bossBar = twPlayer.getBossBar();
-            // A player may already have left or disconnected while the queue
-            // still holds the row for one more tick; never touch a null Player.
-            Player online = twPlayer.getPlayer();
-            if (online == null || !online.isOnline()) continue;
-            bossBar.name(bossBarName(online, progress));
-            bossBar.progress(progress);
-        }
-    }
 }

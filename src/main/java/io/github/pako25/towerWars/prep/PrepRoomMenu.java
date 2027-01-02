@@ -207,7 +207,7 @@ public final class PrepRoomMenu implements Menu {
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
             meta.displayName(name);
-            meta.lore(lore);
+            meta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
             stack.setItemMeta(meta);
         }
         return stack;

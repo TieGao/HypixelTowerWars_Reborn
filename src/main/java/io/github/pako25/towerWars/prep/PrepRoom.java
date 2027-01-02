@@ -183,6 +183,12 @@ public final class PrepRoom {
         return PrepRoomRules.shouldStart(playerCount(), secondsLeft);
     }
 
+    /** Shortens the countdown (confirm button); never extends it past the current value. */
+    public void skipTo(int seconds) {
+        if (closed) return;
+        secondsLeft = Math.min(secondsLeft, Math.max(0, seconds));
+    }
+
     /** Final lane buckets for the real players (explicit picks first). */
     public <T> List<List<T>> assign(List<T> players) {
         List<Integer> picks = new ArrayList<>(players.size());

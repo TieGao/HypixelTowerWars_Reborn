@@ -127,7 +127,7 @@ public final class SkillItemService {
             if (line.list()) out.addAll(Lang.list(player, line.key(), args));
             else out.add(Lang.c(player, line.key(), args));
         }
-        return out;
+        return io.github.pako25.towerWars.util.ItemText.plainLore(out);
     }
 
     private static Object[] resolveArgs(Player player, List<Object> args) {

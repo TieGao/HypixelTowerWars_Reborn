@@ -186,11 +186,9 @@ public class GameManager {
             boolean wasStartable = q.isStartable();
             if (q.removePlayer(twPlayer)) removed = true;
 
-            // Team queues can become startable again when the odd player
-            // leaves (3 -> 2) and stop being startable when one of a pair
-            // leaves (2 -> 1): start/cancel the countdown accordingly.
-            if (q.isStartable() && !wasStartable) q.startCountdown();
-            if (!q.isStartable() && wasStartable) q.cancelCountdown(true);
+            // The room countdown is owned by the preparation room itself; a
+            // team queue that drops below its pair rule is resolved by the
+            // room's zero-second path (cancelPreparation), not by a timer.
             if (q.isEmpty()) {
                 iterator.remove();
             }
@@ -294,7 +292,10 @@ public class GameManager {
                 return false;
             }
             q.addPlayer(twPlayer);
-            if (q.isFull()) {
+            // Legacy no-preparation configuration: a full queue without a live
+            // preparation room starts immediately. A queue whose room is
+            // already counting down must NEVER start a second match here.
+            if (q.isFull() && q.getLiveGame() == null) {
                 startGame(key);
                 queue.remove(key);
             }
@@ -396,7 +397,6 @@ public class GameManager {
         if (slot == null) {
             plugin.getLogger().warning("Could not start a game in '" + q.getArenaName()
                     + "': every configured arena slot is occupied or unavailable.");
-            q.cancelCountdown(false);
             queue.remove(queueKey);
             for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
                 twPlayer.clearBossBar();
@@ -417,7 +417,6 @@ public class GameManager {
             game = new Game(q.getPlayers(), q.getArenaName(), slot, q.getModeDefinition(), this);
             slotAllocator.assign(slot, game.getMatchId());
             gamesById.put(game.getMatchId(), game);
-            q.cancelCountdown(false);
             // Matches with a preparation lobby announce their start when the
             // preparation phase finishes (Game#finishPreparation).
             if (!game.isPreparing()) gameStarted(game);
@@ -438,7 +437,6 @@ public class GameManager {
                 gamesById.remove(game.getMatchId(), game);
                 slotAllocator.release(slot, game.getMatchId());
             }
-            q.cancelCountdown(false);
             for (TWPlayer twPlayer : new ArrayList<>(q.getPlayers())) {
                 twPlayer.clearBossBar();
                 try {
@@ -500,11 +498,6 @@ public class GameManager {
         }
     }
 
-    protected void startGameByCountdown(String queueKey) {
-        startGame(queueKey);
-        queue.remove(queueKey);
-    }
-
     /**
      * Creates the match for a queue that is already gathering players, so its
      * preparation room can run while matchmaking continues.
@@ -523,8 +516,12 @@ public class GameManager {
         // entered into the preparation phase twice.
         java.util.List<TWPlayer> founder = new java.util.ArrayList<>(1);
         for (TWPlayer candidate : queue.getPlayers()) {
+            // The founder is queued by GameQueue.addPlayer right before this
+            // call, so QUEUED is the normal state here; IDLE keeps older
+            // callers working. Both are legal sources for enterPreparation.
             if (candidate != null && candidate.getPlayer() != null
-                    && candidate.getPlayer().isOnline() && candidate.isIdle()) {
+                    && candidate.getPlayer().isOnline()
+                    && (candidate.isIdle() || candidate.state() == SessionState.QUEUED)) {
                 founder.add(candidate);
                 break;
             }
@@ -538,6 +535,7 @@ public class GameManager {
         try {
             Game game = new Game(founder, queue.getArenaName(), slot,
                     queue.getModeDefinition(), this);
+            game.attachSourceQueue(queue);
             slotAllocator.assign(slot, game.getMatchId());
             gamesById.put(game.getMatchId(), game);
             if (!game.isPreparing()) gameStarted(game);

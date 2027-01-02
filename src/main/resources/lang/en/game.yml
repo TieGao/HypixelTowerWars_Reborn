@@ -44,6 +44,7 @@ queue.left: "You left the queue."
 queue.player_left: "{0}&f left the queue ({1}/{2})"
 # {0} = current players, {1} = max players.
 queue.joined: "You joined the queue ({0}/{1})"
+queue.room_full: "&cThe preparation room is already full."
 queue.room_entered: "&aYou entered this map and are waiting for other players. Use the &eLeave &aitem (or /towerwars leave) to return to the lobby."
 # {0} = player display name, {1} = current players, {2} = max players.
 queue.player_joined: "{0}&f joined the queue ({1}/{2})"
@@ -175,6 +176,7 @@ prep.room.confirm: "&aStart now"
 prep.room.confirm_lore: "&7Skip the remaining countdown."
 prep.room.joined: "&eYou entered the preparation room. &7Match starts in &f{0}s&7."
 prep.room.player_joined: "&a{0}&f entered the preparation room (&f{1}&f players)."
+prep.cancelled_min_players: "&cNot enough players to start the match; the preparation room was cancelled."
 arcade.join.solo.ready: "&7Solo match: companions fill the other lanes."
 prep.room.help: "&eHow companion lanes work"
 prep.room.help_lore:

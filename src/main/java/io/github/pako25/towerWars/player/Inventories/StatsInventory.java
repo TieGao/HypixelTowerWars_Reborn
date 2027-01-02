@@ -121,7 +121,7 @@ public class StatsInventory implements Menu {
                     Component.text(record.getLeft(), NamedTextColor.GRAY),
                     Component.text(record.getRight(), NamedTextColor.GRAY)));
         }
-        return lore;
+        return io.github.pako25.towerWars.util.ItemText.plainLore(lore);
     }
 
     @Override

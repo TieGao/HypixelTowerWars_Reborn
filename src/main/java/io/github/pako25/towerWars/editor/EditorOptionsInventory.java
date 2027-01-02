@@ -81,7 +81,7 @@ public class EditorOptionsInventory implements Menu {
                 Lang.c(player, "editor.options.world_name.hint")
         );
 
-        worldNameItemMeta.lore(worldNameLoreComponents);
+        worldNameItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(worldNameLoreComponents));
         worldNameItem.setItemMeta(worldNameItemMeta);
         tag(worldNameItem, PdcKeys.ACTION_EDITOR_WORLD_NAME);
         inventory.setItem(SLOT_WORLD_NAME, worldNameItem);
@@ -104,7 +104,7 @@ public class EditorOptionsInventory implements Menu {
                     trackSpawn.getBlockX() + " " + trackSpawn.getBlockY() + " " + trackSpawn.getBlockZ()));
         }
 
-        trackSpawnsItemMeta.lore(trackSpawnsLoreComponents);
+        trackSpawnsItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(trackSpawnsLoreComponents));
         trackSpawnsItem.setItemMeta(trackSpawnsItemMeta);
         tag(trackSpawnsItem, PdcKeys.ACTION_EDITOR_TRACK_SPAWNS);
         inventory.setItem(SLOT_TRACK_SPAWNS, trackSpawnsItem);
@@ -140,7 +140,7 @@ public class EditorOptionsInventory implements Menu {
             }
         }
 
-        trackBoundsItemMeta.lore(trackBoundsLoreComponents);
+        trackBoundsItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(trackBoundsLoreComponents));
         trackBoundsItem.setItemMeta(trackBoundsItemMeta);
         tag(trackBoundsItem, PdcKeys.ACTION_EDITOR_TRACK_BOUNDS);
         inventory.setItem(SLOT_TRACK_BOUNDS, trackBoundsItem);
@@ -172,7 +172,7 @@ public class EditorOptionsInventory implements Menu {
             pathCount++;
         }
 
-        trackPathsItemMeta.lore(trackPathsLoreComponents);
+        trackPathsItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(trackPathsLoreComponents));
         trackPathsItem.setItemMeta(trackPathsItemMeta);
         tag(trackPathsItem, PdcKeys.ACTION_EDITOR_TRACK_PATHS);
         inventory.setItem(SLOT_TRACK_PATHS, trackPathsItem);
@@ -181,9 +181,9 @@ public class EditorOptionsInventory implements Menu {
         ItemStack trackEnabledItem = new ItemStack(arenaEditor.isArenaEnabled() ? Material.GREEN_WOOL : Material.RED_WOOL);
         ItemMeta trackEnabledItemMeta = trackEnabledItem.getItemMeta();
         trackEnabledItemMeta.displayName(Lang.c(player, "editor.options.enabled.name"));
-        trackEnabledItemMeta.lore(List.of(Lang.c(player, arenaEditor.isArenaEnabled()
+        trackEnabledItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(List.of(Lang.c(player, arenaEditor.isArenaEnabled()
                 ? "editor.options.enabled.lore_enabled"
-                : "editor.options.enabled.lore_disabled")));
+                : "editor.options.enabled.lore_disabled"))));
         trackEnabledItem.setItemMeta(trackEnabledItemMeta);
         tag(trackEnabledItem, PdcKeys.ACTION_EDITOR_SET_ENABLED);
         PdcKeys.Storage.writeItemString(trackEnabledItem, plugin, PdcKeys.EDITOR_VALUE,
@@ -195,14 +195,14 @@ public class EditorOptionsInventory implements Menu {
         ItemMeta arenaLobbySpawnItemMeta = arenaLobbySpawnItem.getItemMeta();
         boolean configuredLobbySpawn = arenaEditor.getLobbySpawn() != null;
         arenaLobbySpawnItemMeta.displayName(Lang.c(player, "editor.options.lobby_spawn.name"));
-        arenaLobbySpawnItemMeta.lore(List.of(
+        arenaLobbySpawnItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(List.of(
                 Lang.c(player, "editor.options.lobby_spawn.warning"),
                 Lang.c(player, "editor.options.lobby_spawn.left_click"),
                 configuredLobbySpawn
                         ? Lang.c(player, "editor.options.lobby_spawn.location_set",
                         Component.text(arenaEditor.getLobbySpawn().toVector().toString(), NamedTextColor.GREEN))
                         : Lang.c(player, "editor.options.lobby_spawn.location_unset")
-        ));
+        )));
         arenaLobbySpawnItem.setItemMeta(arenaLobbySpawnItemMeta);
         tag(arenaLobbySpawnItem, PdcKeys.ACTION_EDITOR_LOBBY_SPAWN);
         inventory.setItem(SLOT_LOBBY_SPAWN, arenaLobbySpawnItem);
@@ -220,7 +220,7 @@ public class EditorOptionsInventory implements Menu {
                 : Lang.c(player, "editor.options.tower_block.material_unset"));
         towerBlockLoreComponents.add(Component.empty());
         towerBlockLoreComponents.addAll(Lang.list(player, "editor.options.tower_block.description"));
-        towerBlockItemMeta.lore(towerBlockLoreComponents);
+        towerBlockItemMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(towerBlockLoreComponents));
         towerBlockItem.setItemMeta(towerBlockItemMeta);
         tag(towerBlockItem, PdcKeys.ACTION_EDITOR_TOWER_BLOCK);
         inventory.setItem(SLOT_TOWER_BLOCK, towerBlockItem);
@@ -273,7 +273,7 @@ public class EditorOptionsInventory implements Menu {
                     ItemStack trackSpawnStick = new ItemStack(Material.STICK, 1);
                     ItemMeta trackSpawnStickMeta = trackSpawnStick.getItemMeta();
                     trackSpawnStickMeta.displayName(Lang.c(player, "editor.item.track_spawn_stick.name"));
-                    trackSpawnStickMeta.lore(Lang.list(player, "editor.item.track_spawn_stick.lore"));
+                    trackSpawnStickMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(Lang.list(player, "editor.item.track_spawn_stick.lore")));
                     trackSpawnStick.setItemMeta(trackSpawnStickMeta);
 
                     arenaEditor.giveDefaultInventory();
@@ -300,7 +300,7 @@ public class EditorOptionsInventory implements Menu {
                     ItemStack trackBoundsFence = new ItemStack(Material.OAK_FENCE, 1);
                     ItemMeta trackBoundsFenceMeta = trackBoundsFence.getItemMeta();
                     trackBoundsFenceMeta.displayName(Lang.c(player, "editor.item.track_bounds_fence.name"));
-                    trackBoundsFenceMeta.lore(Lang.list(player, "editor.item.track_bounds_fence.lore"));
+                    trackBoundsFenceMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(Lang.list(player, "editor.item.track_bounds_fence.lore")));
                     trackBoundsFence.setItemMeta(trackBoundsFenceMeta);
 
                     arenaEditor.giveDefaultInventory();
@@ -324,7 +324,7 @@ public class EditorOptionsInventory implements Menu {
                     ItemStack rail = new ItemStack(Material.RAIL);
                     ItemMeta railMeta = rail.getItemMeta();
                     railMeta.displayName(Lang.c(player, "editor.item.waypoint_configurator.name"));
-                    railMeta.lore(Lang.list(player, "editor.item.waypoint_configurator.lore"));
+                    railMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(Lang.list(player, "editor.item.waypoint_configurator.lore")));
                     rail.setItemMeta(railMeta);
 
                     ItemStack repeater = new ItemStack(Material.REPEATER);
@@ -340,7 +340,7 @@ public class EditorOptionsInventory implements Menu {
                                 Component.text(path.size(), pathColorInLore)));
                         pathIndex++;
                     }
-                    repeaterMeta.lore(repeaterMetaLoreComponents);
+                    repeaterMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(repeaterMetaLoreComponents));
                     repeater.setItemMeta(repeaterMeta);
 
                     arenaEditor.giveDefaultInventory();

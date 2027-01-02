@@ -135,7 +135,7 @@ public class PlaceTowerInventory extends PaginatedMenu {
             lore.add(Lang.c(player, "inv.place.special"));
             lore.addAll(DisplayNames.towerSpecial(player, towerType, "levels", level, rawSpecial));
         }
-        meta.lore(lore);
+        meta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
         applyMetaStorage(meta, key, level, 0);
         item.setItemMeta(meta);
         PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_PLACE_TOWER, ownerUuid, getMenuId());
@@ -160,7 +160,7 @@ public class PlaceTowerInventory extends PaginatedMenu {
         ));
         String rawSpecial = cfg.getString(key + ".prestiges." + prestige + ".special");
         lore.addAll(DisplayNames.towerSpecial(player, towerType, "prestiges", prestige, rawSpecial));
-        meta.lore(lore);
+        meta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
         applyMetaStorage(meta, key, 4, prestige);
         item.setItemMeta(meta);
         PdcKeys.Storage.tag(item, plugin, PdcKeys.ACTION_PLACE_TOWER, ownerUuid, getMenuId());
@@ -266,7 +266,7 @@ public class PlaceTowerInventory extends PaginatedMenu {
         lore = lore == null ? new ArrayList<>() : new ArrayList<>(lore);
         lore.add(Component.text(" "));
         lore.add(Lang.c(player, "inv.place.shortcut_hint"));
-        shortcutMeta.lore(lore);
+        shortcutMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(lore));
         shortcut.setItemMeta(shortcutMeta);
         ItemIdentity.mark(shortcut, plugin, ItemIdentity.TOWER_SHORTCUT);
 

@@ -148,7 +148,7 @@ public class EditorClickListener implements Listener {
                     Component.text(path.size(), pathColorInLore)));
             pathCount++;
         }
-        repeaterMeta.lore(repeaterMetaLoreComponents);
+        repeaterMeta.lore(io.github.pako25.towerWars.util.ItemText.plainLore(repeaterMetaLoreComponents));
         repeater.setItemMeta(repeaterMeta);
     }
 
