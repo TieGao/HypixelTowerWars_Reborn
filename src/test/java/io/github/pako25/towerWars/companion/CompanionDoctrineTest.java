@@ -132,4 +132,15 @@ class CompanionDoctrineTest {
                 TowerType.TESLA, EnumSet.of(CompanionThreat.BOSS)));
         assertEquals(2, CompanionTowerDoctrine.preferredPrestigeBranch(TowerType.TESLA, none));
     }
+
+    @Test
+    void companionOnlyMatchClosesOnceNoHumanIsPlaying() {
+        assertTrue(CompanionMatchRules.shouldCloseMatch(true, false, false, false));
+        assertFalse(CompanionMatchRules.shouldCloseMatch(true, true, false, false),
+                "a still-playing human keeps the match alive");
+        assertFalse(CompanionMatchRules.shouldCloseMatch(false, false, false, false),
+                "a match without companion lanes keeps the normal timeout/grace rules");
+        assertFalse(CompanionMatchRules.shouldCloseMatch(true, false, true, false));
+        assertFalse(CompanionMatchRules.shouldCloseMatch(true, false, false, true));
+    }
 }

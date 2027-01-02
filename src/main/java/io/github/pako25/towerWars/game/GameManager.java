@@ -320,12 +320,36 @@ public class GameManager {
     }
 
     private void leavePreparation(TWPlayer twPlayer) {
+        removeQueuedPlayerOnly(twPlayer);
         Game game = twPlayer.getGame();
         if (game != null) {
             game.removePreparingPlayer(twPlayer, true);
         } else {
             twPlayer.exitPreparation(true);
         }
+    }
+
+    /** Removes a player from the queue list while the preparation room handles the rest. */
+    private void removeQueuedPlayerOnly(TWPlayer twPlayer) {
+        if (twPlayer == null) return;
+        Iterator<Map.Entry<String, GameQueue>> iterator = queue.entrySet().iterator();
+        while (iterator.hasNext()) {
+            GameQueue q = iterator.next().getValue();
+            if (!q.removeQueuedOnly(twPlayer)) continue;
+            if (q.isEmpty() && (q.getLiveGame() == null || !q.getLiveGame().isPreparing())) {
+                iterator.remove();
+            }
+        }
+    }
+
+    /**
+     * Detaches a queue from matchmaking once its preparation room has become a
+     * live match or has ended, so the next join always starts from a fresh queue.
+     */
+    public void releaseQueue(GameQueue finishedQueue) {
+        if (finishedQueue == null) return;
+        queue.remove(finishedQueue.getQueueKey(), finishedQueue);
+        finishedQueue.clearForMatchStart();
     }
 
     /**

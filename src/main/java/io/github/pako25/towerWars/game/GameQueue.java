@@ -146,6 +146,22 @@ public class GameQueue {
         return true;
     }
 
+    /**
+     * Drops matchmaking bookkeeping once the match actually started (or ended).
+     * Players now belong to the live match, not to this queue; keeping the old
+     * player list would make a later join fail as "already in queue" and could
+     * let a stale queue 'founder' open a phantom preparation room.
+     */
+    public void clearForMatchStart() {
+        players.clear();
+        liveGame = null;
+    }
+
+    /** Removes one player from the queue list without touching the room or lease. */
+    public boolean removeQueuedOnly(TWPlayer twPlayer) {
+        return twPlayer != null && players.remove(twPlayer);
+    }
+
     public boolean containsPlayer(TWPlayer twPlayer) {
         return players.contains(twPlayer);
     }

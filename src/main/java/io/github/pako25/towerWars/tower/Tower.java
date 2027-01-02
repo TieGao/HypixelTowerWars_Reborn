@@ -571,7 +571,7 @@ public abstract class Tower {
         float x = slownessIndicatorLocation.getBlockX() + 0.5F;
         float y = slownessIndicatorLocation.getBlockY() + 0.5F;
         float z = slownessIndicatorLocation.getBlockZ() + 0.5F;
-        location.getWorld().spawnParticle(Particle.EFFECT, x, y, z, 3, 0.2, 0.1, 0.2, 0.0);
+        location.getWorld().spawnParticle(Particle.PORTAL, x, y, z, 3, 0.2, 0.1, 0.2, 0.0);
     }
 
     public void upgradeFromDistance() {

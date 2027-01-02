@@ -3,6 +3,7 @@ package io.github.pako25.towerWars.game;
 import io.github.pako25.towerWars.arena.MobType;
 import io.github.pako25.towerWars.arena.Track;
 import io.github.pako25.towerWars.domain.arena.ArenaSlot;
+import io.github.pako25.towerWars.domain.session.SessionState;
 import io.github.pako25.towerWars.audio.GameSounds;
 import io.github.pako25.towerWars.audio.SoundCue;
 import io.github.pako25.towerWars.config.CustomConfig;
@@ -350,6 +351,12 @@ public class Game {
         for (Track track : new ArrayList<>(trackList)) {
             track.tickTrack();
             if (cleanedUp || roundEpoch != epochAtStart) break;
+        }
+
+        if (!cleanedUp && io.github.pako25.towerWars.companion.CompanionMatchRules.shouldCloseMatch(
+                hasHeadlessLanes(), hasOnlinePlayingHuman(), matchEnding, cancelled)) {
+            closeCompanionOnlyMatch();
+            return;
         }
 
         if (tickCounter >= maxTime * 4) {
@@ -823,6 +830,11 @@ public class Game {
         }
         // The match clock and every lane are now live: announce the start.
         gameManager.gameStarted(this);
+        // The room is a live match now: drop the matchmaking queue so a later
+        // join creates a fresh queue instead of reusing this player list.
+        GameQueue finishedQueue = sourceQueue;
+        sourceQueue = null;
+        if (finishedQueue != null) gameManager.releaseQueue(finishedQueue);
         preparingPlayers.clear();
         selectedTeams.clear();
     }
@@ -956,6 +968,11 @@ public class Game {
             GameEvents.fire(new TowerWarsLaneEliminatedEvent(matchId, arenaName, deadTrack.getUUID(),
                     deadTrack.getTrackIndex(), ApiSnapshots.colorName(deadColor), eliminatedPlayerIds,
                     remainingAlive));
+        }
+        if (io.github.pako25.towerWars.companion.CompanionMatchRules.shouldCloseMatch(
+                hasHeadlessLanes(), hasOnlinePlayingHuman(), matchEnding, cancelled)) {
+            closeCompanionOnlyMatch();
+            return;
         }
         // Only a genuine result may trigger the round/match end path. During a
         // timeout/shutdown/admin abort every track is closed by
@@ -1388,6 +1405,41 @@ public class Game {
         return !cleanedUp && !matchEnding && !cancelled;
     }
 
+    /** True when at least one lane is a headless companion lane. */
+    private boolean hasHeadlessLanes() {
+        for (Track track : trackList) {
+            if (track != null && track.getMembers().isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /** True while at least one real player is online and still PLAYING a lane. */
+    private boolean hasOnlinePlayingHuman() {
+        for (Track track : trackList) {
+            if (track == null) continue;
+            for (TWPlayer member : track.getMembers()) {
+                if (member == null) continue;
+                if (member.state() == SessionState.PLAYING && member.isOnline()) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * No real player is left playing: companions must not keep the arena, its
+     * slot or any lease alive for a headless match. Tear the match down now,
+     * releasing spectators/leases and freeing the slot for the next start.
+     */
+    private void closeCompanionOnlyMatch() {
+        if (cleanedUp || matchEnding || cancelled) return;
+        endReason = GameEndReason.FORFEIT;
+        cancelled = false;
+        matchEnding = true;
+        plugin.getLogger().info("No human players remain in '" + arenaName
+                + "'; closing companion lanes and releasing the match.");
+        cleanup();
+    }
+
     private void staleMate() {
         finishAllTracks(GameEndReason.TIMEOUT, false);
     }
@@ -1467,6 +1519,11 @@ public class Game {
         if (cleanedUp) return;
         cleanedUp = true;
         matchEnding = true;
+        // A cancelled/failed preparation room must never leave its queue in
+        // matchmaking, otherwise the next join sees a stale "already in queue".
+        GameQueue staleQueue = sourceQueue;
+        sourceQueue = null;
+        if (staleQueue != null) gameManager.releaseQueue(staleQueue);
         if (settlementTask != null) {
             settlementTask.cancel();
             settlementTask = null;
